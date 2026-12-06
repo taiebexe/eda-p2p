@@ -28,11 +28,14 @@ Datenstruktur einer Nachricht plus Umwandlung in JSON und zurück.
 
 - `struct` statt `class`: nur öffentliche Daten, keine Logik zu verstecken.
 - `toJson()` baut ein `QJsonObject` und serialisiert es **kompakt**.
-- `fromJson()` prüft Feld für Feld (Version, Typ, gültige UUID, gültiger Zeitstempel,
-  payload ist Objekt) und gibt bei jedem Fehler `std::nullopt` zurück.
-- `makeText()`/`makeHello()` sind Fabrikfunktionen: Sie setzen Typ und Zeitstempel richtig,
-  damit das niemand vergisst.
-- `MessageType::Text` als `inline const QString`: Tippfehler in Typnamen werden Compilerfehler.
+- `fromJson()` prüft Feld für Feld (Version **2**, Typ, gültige `senderId` und `messageId`, gültiger
+  Zeitstempel, payload ist Objekt) und gibt bei jedem Fehler `std::nullopt` zurück.
+- Je Typ eine Fabrikfunktion: `makeAnnounce`, `makeText`, `makeHello`, `makeDm`, `makeAck`, `makeBye`.
+  Alle gehen über die Hilfsfunktion `create()`, die **jeder** Nachricht eine neue `messageId`
+  (`QUuid::createUuid()`) und die aktuelle UTC-Zeit gibt – das kann so niemand vergessen.
+- `text()` und `ackedId()` lesen Payload-Felder, damit die Feldnamen nur in `Message.cpp` stehen.
+- `MessageType::Dm` usw. als `inline const QString`: Tippfehler in Typnamen werden Compilerfehler.
+- Alle Felder und Typen mit Beispielen: [protocol.md](protocol.md).
 
 **Was du hier verstehen musst**
 - Daten aus dem Netz sind **nicht vertrauenswürdig**. Deshalb liefert `fromJson` ein `optional`
@@ -40,7 +43,10 @@ Datenstruktur einer Nachricht plus Umwandlung in JSON und zurück.
 - Die Klasse kennt weder Sockets noch QML. Das macht sie im Unit-Test ohne Netzwerk prüfbar.
 - Zeitstempel werden in **UTC** übertragen und erst in der Anzeige in Ortszeit umgerechnet.
 - `payload` ist immer ein Objekt. Neue Nachrichtentypen (Profil, Bild) brauchen kein neues Außenformat.
-- `v` (Version) erlaubt später inkompatible Änderungen, ohne dass alte Programme Unsinn anzeigen.
+- `v` (Version) erlaubt inkompatible Änderungen, ohne dass alte Programme Unsinn anzeigen. Genau das
+  ist mit v2 passiert: `messageId` ist Pflicht, v1-Nachrichten werden verworfen.
+- `senderId` = **wer** (pro Programmstart), `messageId` = **welche Nachricht**. Duplikate und Acks
+  brauchen die zweite: Zwei gleiche Texte vom selben Peer sind trotzdem zwei Nachrichten.
 
 ---
 
@@ -74,8 +80,9 @@ Broadcast-Chat: senden an alle, empfangen von allen.
   deren Broadcast-Adresse (z. B. `10.1.255.255` für das Netz `10.1.x.x/16`).
 - `sendBroadcast()`: `writeDatagram(data, adresse, port)` **für jede dieser Adressen**. Erfolg, wenn
   mindestens eine Karte klappt. Nur wenn gar keine Karte gefunden wird: `255.255.255.255`.
-- `onReadyRead()`: `while (hasPendingDatagrams())` → `receiveDatagram()` → Duplikat? verwerfen →
-  `fromJson` → eigene ID verwerfen → Signal `messageReceived`.
+- `onReadyRead()`: `while (hasPendingDatagrams())` → `receiveDatagram()` → `fromJson` →
+  eigene `senderId` verwerfen → schon gesehene `messageId` verwerfen → Signal `messageReceived`
+  (mit Absenderadresse – daraus kennt der Controller die IP eines Peers).
 
 **Was du hier verstehen musst**
 - **ShareAddress | ReuseAddressHint** erlaubt mehreren Programmen denselben UDP-Port – nur so laufen
@@ -89,9 +96,10 @@ Broadcast-Chat: senden an alle, empfangen von allen.
   („Unable to send a message“) – mal sekundenlang, mal über eine Minute. Die Broadcast-Adresse des
   konkreten Netzes (`10.1.255.255`) klappte in allen Versuchen. Windows schickt 255.255.255.255 außerdem
   nur über **eine** Karte, evtl. die falsche (VPN, VirtualBox).
-- **Duplikate:** Wer zwei Netzwerkkarten hat, bekommt denselben Broadcast zweimal. Die Bytes sind dann
-  identisch (gleiche `senderId`, gleicher Zeitstempel auf die Millisekunde), also merken wir uns die
-  letzten 32 Datagramme und verwerfen Wiederholungen.
+- **Duplikate:** Wer zwei Netzwerkkarten hat, bekommt denselben Broadcast zweimal. Wir merken uns die
+  letzten **500 `messageId`s**: `QSet` zum schnellen Nachschlagen, `QQueue`, um die älteste zu vergessen.
+  So bleibt der Speicher begrenzt. Das gilt für alle UDP-Typen (announce, text, bye).
+- UdpService kennt die Typen nicht – was ein announce bedeutet, entscheidet der Controller.
 
 ---
 
@@ -141,8 +149,11 @@ Server und Client in einem – das „Peer“ in Peer-to-Peer.
 Der Chatverlauf als Listenmodell für QML.
 
 - Erbt von `QAbstractListModel`. Pflicht: `rowCount`, `data`, `roleNames`.
-- Rollen (`time`, `senderName`, `messageText`, `channel`, `outgoing`) erscheinen in QML als Eigenschaften im Delegate.
-- `append()` umschließt das Einfügen mit `beginInsertRows`/`endInsertRows`.
+- Rollen (`time` als `HH:mm`, `senderName`, `messageText`, `channel`, `outgoing`, `delivery`) erscheinen in
+  QML als Eigenschaften im Delegate.
+- `append()` umschließt das Einfügen mit `beginInsertRows`/`endInsertRows` und gibt die Zeilennummer zurück.
+- `setDelivery(row, …)` ändert den Zustellstatus einer eigenen DM (*wird gesendet* → *zugestellt* /
+  *nicht zugestellt*) und meldet das mit `dataChanged` – nur diese eine Blase wird neu gezeichnet.
 - `QML_ELEMENT` + `QML_UNCREATABLE`: QML kennt den Typ, darf ihn aber nicht selbst erzeugen.
 
 **Was du hier verstehen musst**
@@ -154,32 +165,82 @@ Der Chatverlauf als Listenmodell für QML.
 
 ---
 
-## 7. `src/app/ChatController.h` / `ChatController.cpp`
+## 7. `src/app/PeerModel.h` / `PeerModel.cpp`
 
-Die Brücke zwischen QML und Netzwerk.
+Alle per `announce` gefundenen Peers, als Listenmodell für die Peer-Liste links.
 
-- Erzeugt die eigene `QUuid`, besitzt `UdpService`, `TcpService`, `ChatLogModel`.
-- `Q_PROPERTY`s: `displayName`, `udpPort`, `tcpPort`, `localAddresses`, `peers`, `chatLog`.
-- `Q_INVOKABLE`: `sendBroadcast`, `connectToPeer`, `sendDirect` – geben `bool` zurück.
-- `start()`: Ports öffnen. Ist der TCP-Port belegt → Port 0 (automatisch).
-- Bei TCP-Verbindung: sofort `hello` senden. Bei empfangenem `hello`: Namen in Peer-Liste eintragen;
-  ist es die eigene ID → Verbindung trennen.
-- Alle Fehler landen als „System“-Zeile im Chatverlauf.
+- Ein Eintrag (`Peer`): `id` (senderId), `name`, `status`, `address`, `tcpPort`, `lastSeenMs`, `online`.
+- `upsert()`: unbekannte ID → neue Zeile (`beginInsertRows`), bekannte → Felder aktualisieren
+  (`dataChanged`). In beiden Fällen `online = true` und `lastSeenMs` = jetzt.
+- `setOffline()`: für `bye`. `peer(id)`: Kopie für `sendDirect` (Adresse + Port).
+- **Ein** `QTimer` (1 s) ruft `checkTimeouts()`: Wer länger als 10 s nichts gesendet hat, wird offline.
+- Die Zeit misst ein `QElapsedTimer` (monoton), nicht die Uhrzeit.
 
 **Was du hier verstehen musst**
-- QML sieht nur **Properties** (mit `NOTIFY`-Signal → automatische Aktualisierung) und **`Q_INVOKABLE`**-Methoden.
-- Der Controller übersetzt zwischen Nutzer-Aktionen und Protokoll. Die Services bleiben reine Transportschicht.
-- `connectToPeer` kehrt **sofort** zurück. „Verbunden“ oder „Fehler“ erscheinen später über Signale.
-- Eigene Nachrichten trägt der Controller selbst in den Verlauf ein (das UDP-Echo wird ja gefiltert).
-- Der `hello`-Austausch ist ein Mini-Handshake. Später kann er Profil-Infos mitbringen.
+- Schlüssel ist die **senderId**, nicht die IP – zwei Instanzen auf einem PC haben dieselbe IP.
+- Peers werden nicht gelöscht, nur grau. Kommt wieder ein announce, sind sie wieder online.
+- 10 s Timeout bei 3 s Intervall: Es dürfen **zwei** announces verloren gehen (UDP!), ohne dass
+  der Peer fälschlich offline wird.
+- Das Timeout ist ein Konstruktor-Parameter und `checkTimeouts()` öffentlich. So prüft
+  `tst_peermodel.cpp` das Verhalten mit 100 ms in einem Bruchteil einer Sekunde.
+- Monotone Zeit: Stellt jemand die Uhr um, gehen sonst alle Peers auf einmal offline (oder nie).
 
 ---
 
-## 8. `src/main.cpp`
+## 8. `src/app/ProfileStore.h` / `ProfileStore.cpp`
+
+Öffentliches Profil (Name + Status) – lesen beim Start, schreiben bei *Save*.
+
+- Kein QObject, nur eine kleine Klasse um `QSettings`.
+- Konstruktor: `settings.value("name", defaultName)` – beim ersten Start gibt es noch nichts, dann gilt
+  der Standardname (`--name` bzw. Benutzername).
+- `save()`: Werte merken und in `QSettings` schreiben.
+
+**Was du hier verstehen musst**
+- `QSettings` speichert dort, wo es das Betriebssystem vorsieht (macOS: `~/Library/Preferences`,
+  Windows: Registry). Ort und Name ergeben sich aus Organisation + App-Name aus `main.cpp`.
+- Die Gruppe heißt `profile-<TCP-Port>`: Mehrere Instanzen auf einem PC hätten sonst **ein** gemeinsames
+  Profil und würden es sich gegenseitig überschreiben.
+
+---
+
+## 9. `src/app/ChatController.h` / `ChatController.cpp`
+
+Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
+
+- Erzeugt die eigene `QUuid`, besitzt `UdpService`, `TcpService`, `ChatLogModel`, `PeerModel`, `ProfileStore`.
+- `Q_PROPERTY`s: `displayName`, `status`, `udpPort`, `tcpPort`, `localAddresses`, `peers`, `chatLog`.
+- `Q_INVOKABLE`: `saveProfile`, `sendBroadcast`, `sendDirect(peerId, text)`.
+- `start()`: Ports öffnen (TCP belegt → Port 0), sofort `announce`, dann alle 3 s per `QTimer`.
+- `saveProfile()`: speichern, `profileChanged`, **sofort** `announce`.
+- UDP empfangen: `announce` → `PeerModel::upsert` (IP aus dem Datagramm), `bye` → offline, `text` → Verlauf.
+- `sendDirect()`: Verlaufseintrag „wird gesendet“ → offene Verbindung zum Peer wiederverwenden oder
+  neu aufbauen → senden bzw. in die **Outbox**, bis die Verbindung steht → 5-s-Timer starten.
+- TCP verbunden: `hello` senden, Outbox leeren. `hello` empfangen: Verbindung dem Peer zuordnen.
+  `dm` empfangen: Verlauf + sofort `ack`. `ack` empfangen: „zugestellt“.
+- TCP getrennt (auch: Aufbau gescheitert): alle offenen DMs dieser Verbindung → „nicht zugestellt“.
+- Destruktor: `bye` senden.
+
+**Was du hier verstehen musst**
+- Drei kleine Tabellen tragen den DM-Zustand: `m_connectionByPeer` (Peer → Verbindung),
+  `m_outbox` (Verbindung → wartende DMs), `m_pending` (messageId → Zeile im Verlauf + Verbindung).
+- Der 5-s-Timer prüft nur `m_pending.contains(id)`: Kam das ack schon, ist der Eintrag weg und nichts passiert.
+  Ein Timer pro DM ist hier einfacher als einer für alle, und `this` als Kontext macht ihn sicher.
+- Eine abgebrochene Verbindung ist **kein Sonderfall**, nur ein Signal: aufräumen, DMs als fehlgeschlagen
+  markieren. Die nächste DM baut eine neue Verbindung auf. Deshalb kann sie die App nicht abstürzen lassen.
+- QML sieht nur **Properties** (mit `NOTIFY`-Signal) und **`Q_INVOKABLE`**-Methoden. Die Services bleiben
+  reine Transportschicht und kennen weder QML noch die Modelle.
+- Eigene Nachrichten trägt der Controller selbst in den Verlauf ein (das UDP-Echo wird ja gefiltert).
+
+---
+
+## 10. `src/main.cpp`
 
 Startpunkt.
 
-- `QCommandLineParser` liest `--name`, `--udp-port`, `--tcp-port` (mit `--help`).
+- Setzt Organisation + App-Name (bestimmt, wo `QSettings` speichert).
+- `QCommandLineParser` liest `--name` (Standard: Benutzername aus `USER`/`USERNAME`), `--udp-port`,
+  `--tcp-port` (mit `--help`).
 - Erzeugt `ChatController`, ruft `start()`.
 - `QQmlApplicationEngine` + `setInitialProperties({{"controller", …}})` + `loadFromModule("EdaP2P", "Main")`.
 - `objectCreationFailed` → Programm mit Fehlercode beenden.
@@ -193,27 +254,31 @@ Startpunkt.
 
 ---
 
-## 9. `qml/Main.qml`
+## 11. `qml/Main.qml`
 
 Die Oberfläche – deklarativ, ohne Logik.
 
 - `required property ChatController controller` – wird aus C++ gesetzt.
 - `import QtQuick.Controls.Material`: fester **Material-Stil**, damit die App auf Windows, macOS und Linux
   gleich aussieht. In `main.cpp` wird die kompakte Desktop-Variante `Dense` gewählt.
-- Aufbau: Kopfzeile (Name, Meine IP, TCP-/UDP-Port) · links *Direktverbindung (TCP)* mit IP:Port,
-  *Verbinden* und Liste der Verbundenen · rechts der Verlauf · unten **ein** Eingabefeld.
-- Das Ziel wählt die Auswahlliste unten: Eintrag 0 = *An alle (UDP)*, danach je ein Eintrag pro Peer.
-  `targetIndex` merkt sich die Wahl; `send()` ruft je nach Ziel `sendBroadcast` oder `sendDirect`.
+- Aufbau: Kopfzeile (Profil, *Profil …*, Meine IP, TCP-/UDP-Port) · links *Peers im LAN* aus dem
+  `PeerModel` (Punkt grün/grau, Name, Status) · rechts der Verlauf · unten **ein** Eingabefeld.
+- Ziel: Klick auf einen Peer setzt `targetPeerId`, *An alle (Broadcast)* setzt sie auf `""`.
+  `send()` ruft je nach Ziel `sendBroadcast` oder `sendDirect(targetPeerId, …)`.
+- Profil-Dialog: `Dialog` mit zwei Feldern; `onAboutToShow` füllt die aktuellen Werte ein,
+  `onAccepted` ruft `saveProfile`. *Cancel* verwirft also Änderungen.
+- Eigene DMs zeigen unter dem Kopf der Blase den Zustellstatus, **rot** bei „nicht zugestellt“.
 - Verlauf als **Sprechblasen**: eigene rechts, fremde links, grün = an alle, orange = direkt,
   Systemmeldungen klein und grau in der Mitte.
 - `textFormat: Text.PlainText`: Text aus dem Netz wird **nie als HTML** interpretiert.
 
 **Was du hier verstehen musst**
 - **Bindungen**: `text: controller.tcpPort` aktualisiert sich von selbst, sobald das `NOTIFY`-Signal kommt.
-- `enabled: window.targetIndex >= 0 && messageInput.text.trim().length > 0` ist ebenfalls eine Bindung –
+- `enabled: messageInput.text.trim().length > 0` ist ebenfalls eine Bindung –
   der Senden-Button schaltet sich von selbst ein und aus.
-- Fällt ein Peer weg, verschieben sich die Listenplätze. Damit eine private Nachricht nie beim
-  falschen Empfänger oder bei allen landet, setzt die Oberfläche das Ziel dann auf „Empfänger wählen …“.
+- Das Ziel ist die **senderId**, kein Listenplatz. Ändert sich die Liste, landet eine DM trotzdem
+  nie beim falschen Empfänger.
+- Die `required property`-Namen im Delegate entsprechen den `roleNames()` der Modelle.
 - Die Breite einer Sprechblase misst `TextMetrics` (Textbreite ohne Umbruch). `implicitWidth` des Labels
   wäre nach dem Umbruch schon die umgebrochene Breite → Blase zu schmal.
 - QML-Datei = was man sieht. C++ = was passiert. Netzwerkcode in QML wäre schwer zu testen.
@@ -221,9 +286,11 @@ Die Oberfläche – deklarativ, ohne Logik.
 
 ---
 
-## 10. `CMakeLists.txt` und `CMakePresets.json`
+## 12. `CMakeLists.txt` und `CMakePresets.json`
 
 - `p2pcore` (statische Bibliothek) ← `eda-p2p` (App) und `tst_*` (Tests).
+- `tst_peermodel` kompiliert `PeerModel.cpp` direkt mit (es liegt in `src/app`, nicht in `p2pcore`) und
+  linkt `Qt6::Qml` nur für den Header von `QML_ELEMENT` – keine Grafik nötig.
 - `qt_standard_project_setup(REQUIRES 6.5)` schaltet AUTOMOC ein und setzt Qt-6-Standards.
 - `qt_add_qml_module` packt `Main.qml` + C++-Typen mit `QML_ELEMENT` in das Modul `EdaP2P`.
 - Presets: eine gemeinsame Konfiguration für Visual Studio, Qt Creator und die Kommandozeile.
@@ -238,13 +305,14 @@ Die Oberfläche – deklarativ, ohne Logik.
 
 ---
 
-## 11. Tests
+## 13. Tests
 
 | Datei | Prüft |
 |---|---|
-| `tst_message.cpp` | Rundreise JSON (inkl. Umlaute/Emoji), UTC-Format, 10 Arten ungültiger Eingaben (datengetrieben). |
+| `tst_message.cpp` | Rundreise JSON (inkl. Umlaute/Emoji), alle 6 Typen, neue `messageId` je Nachricht, UTC-Format, 13 Arten ungültiger Eingaben (u. a. fehlende `messageId`, Version 1 und 3) – datengetrieben. |
 | `tst_framecodec.cpp` | Header-Format, Byte-für-Byte-Empfang, mehrere Frames in einem Stück, zu großer Header. |
-| `tst_network.cpp` | Echte Sockets: TCP in beide Richtungen, 5 schnelle Nachrichten, Trennen ohne Fehler, abgelehnte Verbindung, UDP-Broadcast an andere aber nicht an sich selbst, doppelt ankommender Broadcast wird nur einmal gemeldet. |
+| `tst_network.cpp` | Echte Sockets: TCP in beide Richtungen, 5 schnelle Nachrichten, Trennen ohne Fehler, abgelehnte Verbindung, UDP-Broadcast an andere aber nicht an sich selbst, doppelt ankommender Broadcast (gleiche `messageId`) wird nur einmal gemeldet. |
+| `tst_peermodel.cpp` | announce legt an / aktualisiert (keine Doppelzeile), offline nach Timeout (100 ms), bye → offline, erneutes announce → wieder online. |
 
 Die UDP-Tests **überspringen** sich (SKIP statt FAIL), wenn das System keinen Broadcast erlaubt –
 etwa ohne Netzwerk oder wenn eine Firewall ihn blockiert.

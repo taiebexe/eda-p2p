@@ -10,39 +10,41 @@ cmake --build --preset windows-debug; ctest --preset windows-debug   # Windows
 Erwartet: `100% tests passed`. Beim UDP-Test ist **SKIP** erlaubt, wenn das System
 keinen Broadcast zulässt (siehe Fehlersuche). Die Begründung steht in der Ausgabe.
 
-## 1. Zwei Instanzen auf einem PC
+## 1. Drei Instanzen auf einem PC
+
+Profile werden pro TCP-Port gespeichert. Für einen frischen Test („erster Start“) vorher
+das gespeicherte Profil löschen: macOS `defaults delete de.th-koeln."EDA P2P"`,
+Windows Registry-Schlüssel `HKCU\Software\TH Koeln\EDA P2P` löschen.
 
 | # | Schritt | Erwartet | ✓ |
 |---|---|---|---|
-| 1.1 | Instanz A starten: `--name Anna --tcp-port 50001` | Fenster; Chatverlauf: „UDP-Broadcast aktiv auf Port 45454, sende an: …“ (die Broadcast-Adresse eures Netzes, z. B. `192.168.0.255`), „Warte auf TCP-Verbindungen auf Port 50001“ | |
-| 1.2 | Instanz B starten: `--name Ben --tcp-port 50002` | dasselbe mit Port 50002 | |
-| 1.3 | In A unten *An alle (UDP)* → „Hallo von Anna“ → *Senden* | B zeigt eine **grüne** Blase links: „Anna · an alle“. A zeigt die Nachricht **genau einmal** rechts (kein Echo). | |
-| 1.4 | In B antworten | A empfängt | |
-| 1.5 | In B links `127.0.0.1:50001` → *Verbinden* | Beide: „TCP-Verbindung … hergestellt“, „… ist jetzt direkt verbunden“. Links unter *Verbunden (1)* steht der Name des anderen. | |
-| 1.6 | In B links auf „Anna“ klicken → Text → *Senden* | A zeigt eine **orange** Blase: „Ben · direkt“ | |
-| 1.7 | In A Direktnachricht an Ben | B empfängt | |
-| 1.8 | Instanz A schließen | B: „Verbindung mit Anna getrennt.“ *Verbunden (0)*, unten steht „Empfänger wählen …“. **Keine** Fehlermeldung. | |
-| 1.9 | In B `127.0.0.1:50001` erneut verbinden (A ist zu) | Fehlermeldung „Connection refused“, App bleibt bedienbar | |
-| 1.10 | In B `10.255.255.1:50001` verbinden (nicht erreichbar) | GUI bleibt bedienbar, nach 5 s „Zeitüberschreitung“ | |
-| 1.11 | In B eigene Adresse `127.0.0.1:50002` | „Das ist die eigene Instanz – Verbindung wird getrennt.“ | |
-| 1.12 | In B `hallo` → *Verbinden* | Hinweis auf das Format IP:Port | |
-| 1.13 | Zweite Instanz **ohne** `--tcp-port` starten, während die erste läuft | Meldung „Port belegt“ + „Ausweich-Port gewählt“; oben wird der neue Port angezeigt | |
-| 1.14 | Umlaute/Emoji senden („Grüße 🚀“) | Kommen unverändert an | |
+| 1.1 | Instanz A starten: `--name Anna --tcp-port 50001` | Fenster „EDA P2P – Anna“; Verlauf: „UDP-Broadcast aktiv auf Port 45454, sende an: …“ (Broadcast-Adresse eures Netzes), „Warte auf TCP-Verbindungen auf Port 50001“ | |
+| 1.2 | B (`--name Ben --tcp-port 50002`) und C (`--name Cem --tcp-port 50003`) starten | Nach höchstens 3 s steht bei **jeder** Instanz links *Peers im LAN (2)* mit den anderen beiden, **grüner** Punkt. Sich selbst sieht niemand. | |
+| 1.3 | In A *Profil …* → Status „In der Mensa“, Name „Anna K.“ → *Save* | Kopfzeile von A zeigt „Anna K. – In der Mensa“. Bei B und C ändert sich der Eintrag **sofort** (nicht erst nach 3 s). | |
+| 1.4 | A schließen und mit demselben Befehl neu starten | Profil „Anna K.“ + Status bleiben erhalten (QSettings), obwohl `--name Anna` übergeben wurde | |
+| 1.5 | In A links *An alle (Broadcast)* → „Hallo von Anna“ → *Senden* | B und C zeigen je **eine grüne** Blase links: „Anna K. · an alle · HH:mm“. A zeigt sie **genau einmal** rechts (kein Echo). | |
+| 1.6 | In B links auf „Anna K.“ klicken → Text → *Senden* | Unten steht „An Anna K.:“. A zeigt eine **orange** Blase „Ben · direkt“. C bekommt **nichts**. Bei B wechselt der Status in der Blase von „wird gesendet“ auf **„zugestellt“**. | |
+| 1.7 | In A Direktnachricht an Ben | B empfängt, A zeigt „zugestellt“. Die Verbindung von 1.6 wird wiederverwendet. | |
+| 1.8 | A **normal schließen** | Bei B und C wird A **sofort** grau (bye). | |
+| 1.9 | A wieder starten | Nach höchstens 3 s ist A bei B und C wieder grün. | |
+| 1.10 | A **hart beenden**: `kill -9 <PID>` (macOS) bzw. Task-Manager → *Task beenden* | Kein bye: A wird bei B und C nach **etwa 10 s** grau. | |
+| 1.11 | Direkt nach 1.10 (A noch grün oder schon grau) in B eine DM an A | Nach spätestens 5 s **„nicht zugestellt“** (rot). B bleibt bedienbar, kein Absturz. | |
+| 1.12 | Zweite Instanz **ohne** `--tcp-port` starten, während eine mit Standardport läuft | „Ausweich-Port gewählt“; oben steht der neue Port; die anderen erreichen sie trotzdem per DM (Port kommt aus dem announce) | |
+| 1.13 | Umlaute/Emoji senden („Grüße 🚀“), an alle und direkt | Kommen unverändert an | |
 
-## 2. Zwei PCs im selben LAN
+## 2. Drei Instanzen auf zwei PCs
 
 Vorbereitung: beide im **selben** WLAN/Netz. Am besten ein **Handy-Hotspot**
-(Uni-WLAN blockiert oft Broadcast, siehe unten).
+(Uni-WLAN blockiert oft Broadcast, siehe unten). PC 1: Anna (50001) + Ben (50002), PC 2: Cem (50001).
 
 | # | Schritt | Erwartet | ✓ |
 |---|---|---|---|
-| 2.1 | PC 1 und PC 2 starten (Standardports reichen) | „Meine IP“ zeigt je eine Adresse im selben Netz, z. B. 172.20.10.x | |
-| 2.2 | PC 1 Broadcast | PC 2 empfängt | |
-| 2.3 | PC 2 Broadcast | PC 1 empfängt | |
-| 2.4 | PC 2: IP von PC 1 + `:45455` → *Verbinden* | Beide verbunden, Namen sichtbar | |
-| 2.5 | Direktnachrichten in beide Richtungen | kommen an | |
-| 2.6 | WLAN an PC 1 ausschalten | PC 2 meldet Trennung (kann bis zu einige Minuten dauern – TCP merkt Abbrüche ohne Datenverkehr spät) | |
-| 2.7 | Windows ↔ macOS gemischt | wie 2.2–2.5 | |
+| 2.1 | Alle drei starten | Jeder sieht die anderen beiden grün. Unter dem Namen steht bei leerem Status `IP:Port` – die IP von PC 2 liegt im selben Netz (z. B. 172.20.10.x). | |
+| 2.2 | Broadcast von PC 1 und von PC 2 | Kommt überall genau einmal an | |
+| 2.3 | Profiländerung auf PC 2 | Auf PC 1 bei beiden Instanzen sofort sichtbar | |
+| 2.4 | DMs Anna → Cem und Cem → Ben | kommen an, Absender sieht „zugestellt“ | |
+| 2.5 | WLAN an PC 2 ausschalten | Cem wird auf PC 1 nach ca. 10 s grau. DM an Cem → „nicht zugestellt“ nach 5 s. | |
+| 2.6 | Windows ↔ macOS gemischt | wie 2.1–2.4 | |
 
 ## 3. Fehlersuche
 
@@ -79,7 +81,7 @@ Deshalb sendet die App an die Broadcast-Adresse **jeder** aktiven Karte (`QNetwo
 Beim Start steht im Verlauf „sende an: …“ – dort muss das gemeinsame Netz dabei sein
 (z. B. `172.20.10.15` beim iPhone-Hotspot, `192.168.43.255` bei vielen Android-Hotspots).
 → Fehlt es: VPN trennen, unnötige Adapter deaktivieren, nur **ein** Netzwerk aktiv lassen.
-→ „Meine IP“ in der App zeigt alle IPv4-Adressen. Nehmt für die TCP-Verbindung die aus dem gemeinsamen Netz.
+→ „Meine IP“ in der App zeigt alle IPv4-Adressen. Eine davon muss im gemeinsamen Netz liegen.
 → Windows prüfen: `ipconfig`, macOS/Linux: `ifconfig` bzw. `ip addr`.
 
 ### Port belegt
@@ -94,6 +96,14 @@ Programm ohne Teilen-Option, mit `--udp-port 45460` ausweichen – dann **auf al
 
 ### Nachrichten kommen nur in eine Richtung an
 Fast immer Firewall auf der **empfangenden** Seite oder unterschiedliche UDP-Ports.
+
+### Peer ist grün, aber DMs sind „nicht zugestellt“
+UDP (announce) kommt durch, TCP nicht: Die Firewall des **Empfängers** blockiert eingehende
+TCP-Verbindungen. Prüfen mit `nc -vz <IP> <tcpPort>` (siehe unten), dann Firewall freigeben.
+
+### Peer erscheint gar nicht
+Kein announce angekommen → wie bei Broadcast-Problemen: gleicher UDP-Port? Firewall? Client-Isolation?
+Nachrichten mit Protokollversion 1 (alter Stand) werden verworfen → **alle** auf denselben Stand bringen.
 
 ### Schnelltest ohne unsere App
 - TCP erreichbar? Windows: `Test-NetConnection 192.168.0.42 -Port 45455` · macOS/Linux: `nc -vz 192.168.0.42 45455`
