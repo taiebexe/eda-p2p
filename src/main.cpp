@@ -3,7 +3,6 @@
 #include <QCommandLineParser>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
-#include <QSysInfo>
 
 namespace {
 // Port aus der Kommandozeile lesen. 0 ist erlaubt (= "Betriebssystem wählt").
@@ -27,7 +26,10 @@ int main(int argc, char* argv[])
 
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("EDA P2P"));
-    QGuiApplication::setApplicationVersion(QStringLiteral("0.1"));
+    QGuiApplication::setApplicationVersion(QStringLiteral("0.2"));
+    // Bestimmen, wo QSettings das Profil ablegt (siehe ProfileStore).
+    QGuiApplication::setOrganizationName(QStringLiteral("TH Koeln"));
+    QGuiApplication::setOrganizationDomain(QStringLiteral("th-koeln.de"));
 
     // Kommandozeile: Damit zwei Instanzen auf einem PC verschiedene
     // Namen/Ports bekommen, z. B.
@@ -38,9 +40,12 @@ int main(int argc, char* argv[])
     parser.addHelpOption();
     parser.addVersionOption();
 
+    // Standardname = Benutzername (USER auf macOS/Linux, USERNAME auf Windows).
+    // Gilt nur beim ersten Start – danach gewinnt das gespeicherte Profil.
     const QCommandLineOption nameOption({QStringLiteral("n"), QStringLiteral("name")},
-                                        QStringLiteral("Anzeigename"), QStringLiteral("name"),
-                                        QSysInfo::machineHostName());
+                                        QStringLiteral("Anzeigename beim ersten Start"),
+                                        QStringLiteral("name"),
+                                        qEnvironmentVariable("USER", qEnvironmentVariable("USERNAME")));
     // Alle Instanzen im LAN müssen denselben UDP-Port nutzen (gemeinsamer "Kanal").
     const QCommandLineOption udpOption({QStringLiteral("u"), QStringLiteral("udp-port")},
                                        QStringLiteral("UDP-Port für Broadcasts (für alle gleich)"),

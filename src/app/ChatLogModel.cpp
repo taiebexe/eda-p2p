@@ -15,7 +15,7 @@ QVariant ChatLogModel::data(const QModelIndex& index, int role) const
     switch (role) {
     case TimeRole:
         // Gespeichert in UTC, angezeigt in lokaler Zeit des Nutzers.
-        return entry.timestamp.toLocalTime().toString(QStringLiteral("HH:mm:ss"));
+        return entry.timestamp.toLocalTime().toString(QStringLiteral("HH:mm"));
     case SenderNameRole:
         return entry.senderName;
     case MessageTextRole:
@@ -29,6 +29,14 @@ QVariant ChatLogModel::data(const QModelIndex& index, int role) const
         return {};
     case OutgoingRole:
         return entry.outgoing;
+    case DeliveryRole:
+        switch (entry.delivery) {
+        case Delivery::None:      return QString();
+        case Delivery::Pending:   return QStringLiteral("wird gesendet");
+        case Delivery::Delivered: return QStringLiteral("zugestellt");
+        case Delivery::Failed:    return QStringLiteral("nicht zugestellt");
+        }
+        return {};
     default:
         return {};
     }
@@ -44,14 +52,24 @@ QHash<int, QByteArray> ChatLogModel::roleNames() const
         {MessageTextRole, "messageText"},
         {ChannelRole, "channel"},
         {OutgoingRole, "outgoing"},
+        {DeliveryRole, "delivery"},
     };
 }
 
-void ChatLogModel::append(const Entry& entry)
+int ChatLogModel::append(const Entry& entry)
 {
     const int row = static_cast<int>(m_entries.size());
     // begin/end-Paar ist Pflicht: Es sagt der View, was sich geändert hat.
     beginInsertRows(QModelIndex(), row, row);
     m_entries.append(entry);
     endInsertRows();
+    return row;
+}
+
+void ChatLogModel::setDelivery(int row, Delivery delivery)
+{
+    if (row < 0 || row >= m_entries.size())
+        return;
+    m_entries[row].delivery = delivery;
+    emit dataChanged(index(row), index(row), {DeliveryRole});
 }

@@ -5,27 +5,40 @@
 
 #include <QHostAddress>
 #include <QNetworkInterface>
+#include <QStringList>
 
-ChatController::ChatController(const QString& displayName, quint16 udpPort, quint16 tcpPort,
+ChatController::ChatController(const QString& defaultName, quint16 udpPort, quint16 tcpPort,
                                QObject* parent)
     : QObject(parent)
     , m_ownId(QUuid::createUuid())
-    , m_displayName(displayName.trimmed().isEmpty() ? tr("Anonym") : displayName.trimmed())
     , m_requestedUdpPort(udpPort)
     , m_requestedTcpPort(tcpPort)
+    , m_profile(defaultName.trimmed().isEmpty() ? tr("Anonym") : defaultName.trimmed(),
+                QString::number(tcpPort))
     , m_udp(new UdpService(m_ownId, this))
     , m_tcp(new TcpService(this))
 {
     // Alle Verbindungen zwischen Netzwerk und Oberfläche laufen über Signale.
     // Die Services wissen nicht, wer zuhört – lose Kopplung.
-    connect(m_udp, &UdpService::messageReceived, this,
-            [this](const Message& message, const QHostAddress&) { onUdpMessage(message); });
+    connect(m_udp, &UdpService::messageReceived, this, &ChatController::onUdpMessage);
     connect(m_udp, &UdpService::errorOccurred, this, &ChatController::logSystem);
 
-    connect(m_tcp, &TcpService::peerConnected, this, &ChatController::onTcpConnected);
+    connect(m_tcp, &TcpService::peerConnected, this,
+            [this](int connectionId, const QString&) { onTcpConnected(connectionId); });
     connect(m_tcp, &TcpService::peerDisconnected, this, &ChatController::onTcpDisconnected);
     connect(m_tcp, &TcpService::messageReceived, this, &ChatController::onTcpMessage);
     connect(m_tcp, &TcpService::errorOccurred, this, &ChatController::logSystem);
+
+    m_announceTimer.setInterval(AnnounceIntervalMs);
+    connect(&m_announceTimer, &QTimer::timeout, this, &ChatController::sendAnnounce);
+}
+
+ChatController::~ChatController()
+{
+    // Sauberes Beenden: Die anderen markieren uns sofort als offline,
+    // statt 10 s zu warten. UDP-Senden blockiert nicht, geht also auch hier.
+    if (m_udp->port() != 0)
+        m_udp->sendBroadcast(Message::makeBye(m_ownId, displayName()));
 }
 
 void ChatController::start()
@@ -43,25 +56,29 @@ void ChatController::start()
     }
 
     // Ist der TCP-Port belegt (z. B. zweite Instanz ohne --tcp-port), lassen
-    // wir das Betriebssystem einen freien Port wählen und zeigen ihn an.
-    // So funktioniert der Test mit zwei Instanzen auch ohne Parameter.
+    // wir das Betriebssystem einen freien Port wählen. Das announce verrät
+    // den anderen den tatsächlichen Port.
     if (!m_tcp->listen(m_requestedTcpPort) && m_requestedTcpPort != 0) {
         if (m_tcp->listen(0))
             logSystem(tr("Ausweich-Port gewählt."));
     }
     if (m_tcp->serverPort() != 0)
         logSystem(tr("Warte auf TCP-Verbindungen auf Port %1.").arg(m_tcp->serverPort()));
-
     emit portsChanged();
+
+    sendAnnounce();  // sofort melden, nicht erst nach 3 s
+    m_announceTimer.start();
 }
 
-void ChatController::setDisplayName(const QString& name)
+void ChatController::saveProfile(const QString& name, const QString& status)
 {
-    const QString trimmed = name.trimmed();
-    if (trimmed.isEmpty() || trimmed == m_displayName)
+    const QString trimmedName = name.trimmed();
+    if (trimmedName.isEmpty())
         return;
-    m_displayName = trimmed;
-    emit displayNameChanged();
+    // "Kurzer" Status: auf 80 Zeichen begrenzen, damit die Peer-Liste lesbar bleibt.
+    m_profile.save(trimmedName, status.trimmed().left(80));
+    emit profileChanged();
+    sendAnnounce();
 }
 
 int ChatController::udpPort() const
@@ -76,8 +93,6 @@ int ChatController::tcpPort() const
 
 QString ChatController::localAddresses() const
 {
-    // Zeigt die eigenen IPv4-Adressen an, damit man weiß, was der andere
-    // ins Feld "IP:Port" eintippen muss.
     QStringList result;
     const auto addresses = QNetworkInterface::allAddresses();
     for (const QHostAddress& address : addresses) {
@@ -87,135 +102,146 @@ QString ChatController::localAddresses() const
     return result.isEmpty() ? QStringLiteral("127.0.0.1") : result.join(QStringLiteral(", "));
 }
 
-QStringList ChatController::peers() const
-{
-    QStringList result;
-    for (const PeerInfo& peer : m_peers)
-        result << (peer.name.isEmpty() ? peer.address
-                                       : QStringLiteral("%1 (%2)").arg(peer.name, peer.address));
-    return result;
-}
-
 bool ChatController::sendBroadcast(const QString& text)
 {
     const QString trimmed = text.trimmed();
     if (trimmed.isEmpty())
         return false;
 
-    const Message message = Message::makeText(m_ownId, m_displayName, trimmed);
+    const Message message = Message::makeText(m_ownId, displayName(), trimmed);
     if (!m_udp->sendBroadcast(message))
         return false;
 
     // Eigene Nachrichten trägt der Controller selbst ein – der UdpService
     // filtert das Echo ja heraus.
-    m_chatLog.append({message.timestamp, m_displayName, trimmed,
+    m_chatLog.append({message.timestamp, displayName(), trimmed,
                       ChatLogModel::Channel::Broadcast, true});
     return true;
 }
 
-bool ChatController::connectToPeer(const QString& hostAndPort)
-{
-    // Erwartet "Host:Port". lastIndexOf, weil der Port immer hinten steht.
-    const QString input = hostAndPort.trimmed();
-    const int colon = static_cast<int>(input.lastIndexOf(QLatin1Char(':')));
-    bool portOk = false;
-    const QString host = colon > 0 ? input.left(colon) : QString();
-    const uint port = colon > 0 ? input.mid(colon + 1).toUInt(&portOk) : 0;
-
-    if (host.isEmpty() || !portOk || port == 0 || port > 65535) {
-        logSystem(tr("Bitte im Format IP:Port eingeben, z. B. 192.168.0.42:45455"));
-        return false;
-    }
-
-    logSystem(tr("Verbinde mit %1:%2 …").arg(host).arg(port));
-    // Kehrt sofort zurück. Erfolg oder Fehler kommen später als Signal.
-    m_tcp->connectToPeer(host, static_cast<quint16>(port));
-    return true;
-}
-
-bool ChatController::sendDirect(int peerIndex, const QString& text)
+bool ChatController::sendDirect(const QString& peerId, const QString& text)
 {
     const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty() || peerIndex < 0 || peerIndex >= m_peers.size())
+    const PeerModel::Peer peer = m_peers.peer(QUuid::fromString(peerId));
+    if (trimmed.isEmpty() || peer.id.isNull())
         return false;
 
-    const PeerInfo& peer = m_peers.at(peerIndex);
-    const Message message = Message::makeDm(m_ownId, m_displayName, trimmed);
-    if (!m_tcp->send(peer.connectionId, message)) {
-        logSystem(tr("Senden an %1 fehlgeschlagen.").arg(peer.address));
-        return false;
+    const Message dm = Message::makeDm(m_ownId, displayName(), trimmed);
+    const int row = m_chatLog.append({dm.timestamp, tr("%1 → %2").arg(displayName(), peer.name),
+                                      trimmed, ChatLogModel::Channel::Direct, true,
+                                      ChatLogModel::Delivery::Pending});
+
+    // Offene Verbindung wiederverwenden, sonst eine neue zur Adresse aus dem announce.
+    int connectionId = m_connectionByPeer.value(peer.id, 0);
+    if (connectionId == 0) {
+        connectionId = m_tcp->connectToPeer(peer.address, peer.tcpPort);
+        m_connectionByPeer.insert(peer.id, connectionId);
     }
+    m_pending.insert(dm.messageId, {row, connectionId});
 
-    const QString target = peer.name.isEmpty() ? peer.address : peer.name;
-    m_chatLog.append({message.timestamp, tr("%1 → %2").arg(m_displayName, target), trimmed,
-                      ChatLogModel::Channel::Direct, true});
+    // Steht die Verbindung noch nicht, senden wir nach dem Aufbau (onTcpConnected).
+    if (!m_tcp->send(connectionId, dm))
+        m_outbox[connectionId].append(dm);
+
+    // Kein ack nach 5 s -> nicht zugestellt. "this" als Kontext: Ist der
+    // Controller schon weg, läuft das Lambda nicht mehr.
+    QTimer::singleShot(AckTimeoutMs, this, [this, id = dm.messageId] {
+        if (m_pending.contains(id))
+            markFailed(id);
+    });
     return true;
 }
 
-void ChatController::onUdpMessage(const Message& message)
+void ChatController::sendAnnounce()
 {
-    if (message.type == MessageType::Text) {
+    if (m_tcp->serverPort() != 0)
+        m_udp->sendBroadcast(Message::makeAnnounce(m_ownId, displayName(), status(), m_tcp->serverPort()));
+}
+
+void ChatController::onUdpMessage(const Message& message, const QHostAddress& from)
+{
+    if (message.type == MessageType::Announce) {
+        const int port = message.payload.value(QStringLiteral("tcpPort")).toInt();
+        if (port <= 0 || port > 65535)
+            return;  // ohne gültigen Port können wir ihn nicht erreichen
+        m_peers.upsert(message.senderId, message.payload.value(QStringLiteral("name")).toString(),
+                       message.payload.value(QStringLiteral("status")).toString(),
+                       from.toString(), static_cast<quint16>(port));
+    } else if (message.type == MessageType::Bye) {
+        m_peers.setOffline(message.senderId);
+    } else if (message.type == MessageType::Text) {
         m_chatLog.append({message.timestamp, message.senderName, message.text(),
                           ChatLogModel::Channel::Broadcast, false});
     }
     // Unbekannte Typen ignorieren: Neuere Versionen dürfen neue Typen senden,
-    // ohne dass ältere abstürzen. (Hier landet später z. B. "profile".)
+    // ohne dass ältere abstürzen.
 }
 
-void ChatController::onTcpConnected(int connectionId, const QString& address)
+void ChatController::onTcpConnected(int connectionId)
 {
-    m_peers.append({connectionId, address, QString()});
-    emit peersChanged();
-    logSystem(tr("TCP-Verbindung mit %1 hergestellt.").arg(address));
+    // Beide Seiten stellen sich vor. So erfährt die Gegenseite einer
+    // eingehenden Verbindung, zu welchem Peer sie gehört.
+    m_tcp->send(connectionId, Message::makeHello(m_ownId, displayName()));
 
-    // Beide Seiten stellen sich sofort vor. So kennt jede Seite den Namen
-    // des anderen, ohne dass vorher eine Nachricht geschrieben werden muss.
-    m_tcp->send(connectionId, Message::makeHello(m_ownId, m_displayName));
+    // Wartende Direktnachrichten jetzt verschicken.
+    const QList<Message> waiting = m_outbox.take(connectionId);
+    for (const Message& dm : waiting)
+        m_tcp->send(connectionId, dm);
 }
 
 void ChatController::onTcpDisconnected(int connectionId)
 {
-    const int index = indexOfPeer(connectionId);
-    if (index < 0)
-        return;  // Verbindungsaufbau gescheitert – war nie in der Liste
-    const PeerInfo peer = m_peers.takeAt(index);
-    emit peersChanged();
-    logSystem(tr("Verbindung mit %1 getrennt.").arg(peer.name.isEmpty() ? peer.address : peer.name));
+    // Verbindung weg (getrennt, abgelehnt, Timeout): aufräumen. Alles, was
+    // darüber noch auf ein ack wartete, kommt nie an.
+    m_outbox.remove(connectionId);
+    for (auto it = m_connectionByPeer.begin(); it != m_connectionByPeer.end();) {
+        if (it.value() == connectionId)
+            it = m_connectionByPeer.erase(it);
+        else
+            ++it;
+    }
+
+    QList<QUuid> failed;
+    for (auto it = m_pending.cbegin(); it != m_pending.cend(); ++it) {
+        if (it.value().connectionId == connectionId)
+            failed.append(it.key());
+    }
+    for (const QUuid& id : failed)
+        markFailed(id);
 }
 
 void ChatController::onTcpMessage(int connectionId, const Message& message)
 {
-    const int index = indexOfPeer(connectionId);
-    if (index < 0)
-        return;
-
     if (message.type == MessageType::Hello) {
-        // Mit uns selbst verbunden (eigene IP + eigener Port eingegeben)?
-        if (message.senderId == m_ownId) {
-            logSystem(tr("Das ist die eigene Instanz – Verbindung wird getrennt."));
+        if (message.senderId == m_ownId) {  // mit uns selbst verbunden
             m_tcp->disconnectPeer(connectionId);
             return;
         }
-        m_peers[index].name = message.senderName;
-        emit peersChanged();
-        logSystem(tr("%1 ist jetzt direkt verbunden.").arg(message.senderName));
+        // Eingehende Verbindung merken, damit Antworten sie wiederverwenden.
+        if (!m_connectionByPeer.contains(message.senderId))
+            m_connectionByPeer.insert(message.senderId, connectionId);
     } else if (message.type == MessageType::Dm) {
         m_chatLog.append({message.timestamp, message.senderName, message.text(),
                           ChatLogModel::Channel::Direct, false});
+        // Jede dm wird bestätigt – über dieselbe Verbindung.
+        m_tcp->send(connectionId, Message::makeAck(m_ownId, displayName(), message.messageId));
+    } else if (message.type == MessageType::Ack) {
+        const auto it = m_pending.find(message.ackedId());
+        if (it != m_pending.end()) {
+            m_chatLog.setDelivery(it.value().logRow, ChatLogModel::Delivery::Delivered);
+            m_pending.erase(it);
+        }
     }
+}
+
+void ChatController::markFailed(const QUuid& messageId)
+{
+    const PendingDm pending = m_pending.take(messageId);
+    m_chatLog.setDelivery(pending.logRow, ChatLogModel::Delivery::Failed);
 }
 
 void ChatController::logSystem(const QString& text)
 {
     m_chatLog.append({QDateTime::currentDateTimeUtc(), tr("System"), text,
                       ChatLogModel::Channel::System, false});
-}
-
-int ChatController::indexOfPeer(int connectionId) const
-{
-    for (int i = 0; i < m_peers.size(); ++i) {
-        if (m_peers.at(i).connectionId == connectionId)
-            return i;
-    }
-    return -1;
 }

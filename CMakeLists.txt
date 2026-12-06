@@ -61,6 +61,8 @@ qt_add_qml_module(eda-p2p
     SOURCES
         src/app/ChatController.h src/app/ChatController.cpp
         src/app/ChatLogModel.h   src/app/ChatLogModel.cpp
+        src/app/PeerModel.h      src/app/PeerModel.cpp
+        src/app/ProfileStore.h   src/app/ProfileStore.cpp
 )
 target_include_directories(eda-p2p PRIVATE src/app)
 target_link_libraries(eda-p2p PRIVATE p2pcore Qt6::Quick)
@@ -89,4 +91,14 @@ if(BUILD_TESTING)
         add_test(NAME ${test_name} COMMAND ${test_name})
         set_tests_properties(${test_name} PROPERTIES TIMEOUT 30)
     endforeach()
+
+    # PeerModel liegt in src/app (nicht in p2pcore), deshalb wird die Datei direkt
+    # mitkompiliert. Qt6::Qml nur für den Header von QML_ELEMENT – keine Grafik.
+    find_package(Qt6 REQUIRED COMPONENTS Qml)
+    qt_add_executable(tst_peermodel tests/tst_peermodel.cpp src/app/PeerModel.h src/app/PeerModel.cpp)
+    target_include_directories(tst_peermodel PRIVATE src/app)
+    target_link_libraries(tst_peermodel PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
+    eda_enable_warnings(tst_peermodel)
+    add_test(NAME tst_peermodel COMMAND tst_peermodel)
+    set_tests_properties(tst_peermodel PROPERTIES TIMEOUT 30)
 endif()
