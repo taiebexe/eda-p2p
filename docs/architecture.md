@@ -7,33 +7,38 @@ Sie reden nur über Signale und Slots. Dadurch kann man Netzwerk-Code ohne GUI t
 und später Funktionen ergänzen, ohne Bestehendes umzubauen.
 
 ```
-┌──────────────────── qml/Main.qml ──────────────────────┐
-│ Kopf: Name, IP, Ports · links: IP:Port + Verbinden,    │
-│ Peers · rechts: Verlauf · unten: [Ziel ▾] [Text] Senden│
-└──────┬───────────────────────────────▲─────────────────┘
-       │ Q_INVOKABLE-Aufrufe            │ Properties, Modell
-┌──────▼───────────────────────────────┴─────────────────┐
-│ ChatController (src/app)  ── besitzt ── ChatLogModel    │
-└──────┬──────────────────────────────┬──────────────────┘
-       │ Signale/Slots                │ Signale/Slots
-┌──────▼──────────┐           ┌───────▼─────────────────────┐
-│ UdpService      │           │ TcpService                  │
-│  QUdpSocket     │           │  QTcpServer (eingehend)     │
-│  Broadcast      │           │  N × PeerConnection         │
-└──────┬──────────┘           │       QTcpSocket+FrameCodec │
-       │                      └───────┬─────────────────────┘
-       └──────────── beide nutzen ────┴──► Message (src/core)
+┌──────────────────────── qml/Main.qml ─────────────────────────┐
+│ Kopf: Profil + „Profil …“-Dialog · links: Peers (● online)     │
+│ rechts: Verlauf (+ Zustellstatus) · unten: [Text] Senden       │
+└──────┬──────────────────────────────────▲─────────────────────┘
+       │ Q_INVOKABLE: saveProfile,        │ Properties, Modelle
+       │ sendBroadcast, sendDirect        │
+┌──────▼──────────────────────────────────┴─────────────────────┐
+│ ChatController (src/app)                                       │
+│   besitzt: ChatLogModel · PeerModel · ProfileStore (QSettings)  │
+│   announce-Timer 3 s · Ack-Timeout 5 s · Outbox pro Verbindung  │
+└──────┬─────────────────────────────────┬──────────────────────┘
+       │ Signale/Slots                   │ Signale/Slots
+┌──────▼───────────────────┐    ┌────────▼─────────────────────┐
+│ UdpService               │    │ TcpService                   │
+│  QUdpSocket, Broadcast   │    │  QTcpServer (eingehend)      │
+│  announce · text · bye   │    │  N × PeerConnection          │
+│  Dedup: 500 messageIds   │    │  hello · dm · ack            │
+└──────┬───────────────────┘    └────────┬─────────────────────┘
+       └────────── beide nutzen ─────────┴──► Message, FrameCodec (src/core)
 ```
 
 | Klasse | Ordner | Aufgabe |
 |---|---|---|
 | `Message` | core | Datenstruktur + JSON hin/zurück. Kein QObject, kein Netzwerk → einfach testbar. |
 | `FrameCodec` | core | Längenpräfix-Framing für TCP. Ohne Socket → testbar mit zerstückelten Daten. |
-| `UdpService` | network | UDP-Port binden, Broadcast senden, empfangen, eigene Nachrichten (UUID) verwerfen. |
+| `UdpService` | network | UDP-Port binden, Broadcast senden, empfangen, eigene Nachrichten (UUID) und Duplikate (messageId) verwerfen. |
 | `PeerConnection` | network | Eine TCP-Verbindung: Socket + eigener Empfangspuffer, Timeout, Fehlerbehandlung. |
 | `TcpService` | network | Server (eingehend) + Client (ausgehend), verwaltet Verbindungen über IDs. |
-| `ChatLogModel` | app | Chatverlauf als `QAbstractListModel` für die QML-ListView. |
-| `ChatController` | app | Brücke zu QML: Properties + `Q_INVOKABLE`-Methoden; verdrahtet Services. |
+| `ChatLogModel` | app | Chatverlauf als `QAbstractListModel` für die QML-ListView, inkl. Zustellstatus. |
+| `PeerModel` | app | Gefundene Peers (Schlüssel `senderId`) als Listenmodell; ein QTimer markiert nach 10 s ohne announce offline. |
+| `ProfileStore` | app | Anzeigename + Status mit `QSettings` speichern/laden. |
+| `ChatController` | app | Brücke zu QML: Properties + `Q_INVOKABLE`-Methoden; verdrahtet Services, announce, DMs mit Ack. |
 | `main.cpp` | src | Kommandozeile, Controller erzeugen, QML laden. |
 
 ### Bibliothek `p2pcore`
@@ -83,28 +88,29 @@ Empfangsalgorithmus (`FrameCodec::next`, in einer Schleife aufgerufen):
 5. Sonst Frame herausschneiden, aus dem Puffer löschen, weiter bei 2 –
    denn ein `readyRead` kann mehrere Nachrichten enthalten.
 
-## Ablauf einer TCP-Verbindung
+## Ablauf einer Direktnachricht
 
 ```
-Ben (Client)                                   Anna (Server)
-connectToPeer("192.168.0.10:50001")
-  QTcpSocket::connectToHost  ── SYN ──►        QTcpServer::newConnection
-  connected → peerConnected                    peerConnected
-  send(hello{Ben})            ────────►        hello → Name "Ben" in Peer-Liste
-                              ◄────────        send(hello{Anna})
-hello → Name "Anna"
-sendDirect("Hi")              ────────►        messageReceived → Chatverlauf
+Ben                                              Anna
+announce{tcpPort 50001} ◄──── UDP, alle 3 s ──── Anna
+Klick auf „Anna“, sendDirect(annaId, "Hi")
+  keine offene Verbindung → connectToPeer(IP aus Datagramm, 50001)
+  dm in Outbox, Chatlog: „wird gesendet“, 5-s-Timer
+  connected ── hello{Ben} ──────────►            hello → Verbindung Ben merken
+            ── dm{"Hi"} ────────────►            dm → Chatverlauf
+            ◄──────────── ack{messageId}         sofort Ack über dieselbe Verbindung
+Chatlog: „zugestellt“
 ```
 
-Fehlerfälle: Ziel lehnt ab → `ConnectionRefusedError` → Meldung im Chatverlauf.
-Ziel antwortet nicht → nach 5 s eigener Timeout (`QTimer`). Gegenüber schließt → normale
-Trennungsmeldung, kein Fehler. Verbindung zu sich selbst → per `hello.senderId` erkannt und getrennt.
+Fehlerfälle: Kein Ack in 5 s, Verbindungsaufbau scheitert (abgelehnt, Timeout) oder Verbindung bricht ab
+→ alle offenen DMs dieser Verbindung „nicht zugestellt“. Die App stürzt dabei nie ab: `PeerConnection`
+meldet jedes Ende genau einmal per `closed()`, `TcpService` löscht sie mit `deleteLater()`.
+Die nächste DM baut eine neue Verbindung auf.
 
 ## Erweiterbarkeit (bewusst noch nicht gebaut)
 
 | Feature | Wo es hingehört |
 |---|---|
-| Öffentliches Profil | Neuer Typ `profile`, alle paar Sekunden per UDP-Broadcast → liefert nebenbei eine Liste der Online-Peers. |
 | Bilder | Neuer Typ `image` über **TCP** (Längenpräfix kann beliebige Größen bis 16 MiB). Per UDP ungeeignet: max. ~64 KB, Fragmentierung. |
 | Verlauf | Neue Klasse `HistoryStore`, verbunden mit den vorhandenen Signalen; speichert unter `QStandardPaths::AppDataLocation`. Kann `ChatLogModel` beim Start füllen. |
 

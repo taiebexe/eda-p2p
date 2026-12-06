@@ -3,15 +3,18 @@
 Plattformübergreifende Desktop-App (C++17, Qt 6, QML) für Peer-to-Peer-Kommunikation
 im lokalen Netz. Projekt im Modul EDA, TH Köln, WS 2026/27.
 
-**Stand Meilenstein 10.11.2026**
-- Textnachrichten an alle im LAN per **UDP-Broadcast**
-- **TCP-Direktverbindung** zwischen zwei Instanzen mit Direktnachrichten
-- Zwei Instanzen auf einem PC möglich (konfigurierbare Ports)
-- Unit-Tests (Qt Test) für Nachrichtenformat, Framing und Netzwerk
+**Stand Meilenstein 15.12.2026 (Aufgabenblatt 2)**
+- Peers finden sich **automatisch** (UDP-`announce` alle 3 s, offline nach 10 s oder `bye`)
+- Öffentliches **Profil** (Name + Status), gespeichert mit QSettings
+- Textnachrichten an alle per **UDP-Broadcast**, Duplikate per `messageId` erkannt
+- **Direktnachrichten per TCP** mit Empfangsbestätigung (`ack`), sonst „nicht zugestellt“
+- Mehrere Instanzen auf einem PC möglich (verschiedene `--tcp-port`)
+- Unit-Tests (Qt Test) für Nachrichtenformat, Framing, Netzwerk und Peer-Liste
 
 | Dokument | Inhalt |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Klassen, Nachrichtenformat, TCP-Framing, Erweiterbarkeit |
+| [docs/protocol.md](docs/protocol.md) | Protokoll v2: Felder, 6 Nachrichtentypen, Zeiten, Beispiele |
+| [docs/architecture.md](docs/architecture.md) | Klassen, Ablauf einer Direktnachricht, TCP-Framing, Erweiterbarkeit |
 | [docs/code-explained.md](docs/code-explained.md) | Jede Datei erklärt + „Was du hier verstehen musst“ |
 | [docs/testplan.md](docs/testplan.md) | Testplan und Fehlersuche (Firewall, WLAN, Ports) |
 | [docs/presentation.md](docs/presentation.md) | Stichpunkte für die Präsentation + Betreuerfragen |
@@ -108,20 +111,42 @@ ctest --preset debug
 
 Ubuntu/Debian brauchen evtl. `sudo apt install libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0`.
 
+## Demo mit 3 Instanzen
+
+Alle Rechner im **selben Netz/WLAN** (kein Gäste-WLAN mit Client-Isolation).
+UDP-Port bleibt überall 45454; der TCP-Port muss nur **pro Rechner** verschieden sein.
+
+| | Rechner | Befehl (macOS; Windows: `.\build\windows-debug\eda-p2p.exe …`) |
+|---|---|---|
+| 1 | Rechner 1 | `open -n build/debug/eda-p2p.app --args --name Anna --tcp-port 50001` |
+| 2 | Rechner 1 | `open -n build/debug/eda-p2p.app --args --name Ben --tcp-port 50002` |
+| 3 | Rechner 2 | `open -n build/debug/eda-p2p.app --args --name Cem --tcp-port 50001` |
+
+Nach spätestens 3 s steht jeder bei den anderen links in der Peer-Liste (grüner Punkt).
+
+### Firewall / macOS
+
+- **macOS:** Beim ersten Start *„EDA P2P möchte Geräte im lokalen Netzwerk finden“* → **Erlauben**.
+  Nachträglich: *Systemeinstellungen → Datenschutz & Sicherheit → Lokales Netzwerk*.
+  Bei aktiver macOS-Firewall eingehende Verbindungen für `eda-p2p` zulassen.
+- **Windows:** Beim ersten Start fragt die Windows-Firewall → Zugriff für **private Netzwerke** erlauben.
+  Ist das Netz als „Öffentlich“ eingestuft, kommen Broadcasts nicht an → in den
+  Netzwerkeinstellungen auf **Privat** umstellen.
+- Firmen-/Uni-WLAN (z. B. eduroam) blockiert oft Broadcasts → Handy-Hotspot oder eigener Router.
+  Mehr in [docs/testplan.md](docs/testplan.md).
+
 ## Bedienung
 
 | Kommandozeilenoption | Standard | Bedeutung |
 |---|---|---|
-| `-n, --name` | Rechnername | Anzeigename |
+| `-n, --name` | Benutzername | Anzeigename beim **ersten** Start; danach gilt das gespeicherte Profil |
 | `-u, --udp-port` | 45454 | Broadcast-„Kanal“ – **bei allen gleich** |
-| `-t, --tcp-port` | 45455 | eigener Port für Direktverbindungen – **pro Instanz verschieden**. Ist er belegt, wählt die App automatisch einen freien und zeigt ihn oben an. |
+| `-t, --tcp-port` | 45455 | eigener Port für Direktnachrichten – **pro Instanz auf einem Rechner verschieden**. Ist er belegt, wählt die App automatisch einen freien. Das Profil wird pro TCP-Port gespeichert. |
 
-1. **Broadcast:** unten links ist *An alle (UDP)* gewählt → Text eintippen → *Senden* (oder Enter).
-   Nachrichten an alle erscheinen **grün**.
-2. **Direktverbindung:** oben *Meine IP* und *TCP* des anderen ablesen → links bei
-   *Direktverbindung (TCP)* `IP:Port` eintragen → *Verbinden*. Auf demselben PC: `127.0.0.1:50002`.
-3. **Direktnachricht:** links auf den Namen klicken (oder unten *Direkt: …* wählen) → Text → *Senden*.
-   Direktnachrichten erscheinen **orange**.
+1. **Profil:** oben *Profil …* → Name und Status → *Save*. Die anderen sehen es sofort.
+2. **An alle:** links *An alle (Broadcast)* wählen → Text → *Senden* (oder Enter). Erscheint **grün**.
+3. **Direktnachricht:** links auf einen Peer klicken → Text → *Senden*. Erscheint **orange** mit
+   Status *wird gesendet* → *zugestellt* bzw. **nicht zugestellt** (kein Ack in 5 s).
 
 ## Projektstruktur
 
@@ -133,7 +158,7 @@ qml/Main.qml          Oberfläche
 src/main.cpp          Start: Kommandozeile, Controller, QML-Engine
 src/core/             Message (JSON-Format), FrameCodec (TCP-Framing) – ohne Netzwerk
 src/network/          UdpService, TcpService, PeerConnection – ohne GUI
-src/app/              ChatController, ChatLogModel – Brücke C++ ↔ QML
+src/app/              ChatController, ChatLogModel, PeerModel, ProfileStore – Brücke C++ ↔ QML
 tests/                Qt-Test-Programme
 docs/                 Dokumentation
 ```

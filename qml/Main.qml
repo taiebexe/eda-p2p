@@ -1,9 +1,9 @@
 // Oberfläche: nur Darstellung und Weiterleitung an den ChatController.
 // Keine Netzwerklogik in QML – die liegt komplett in C++.
 //
-// Aufbau:  Kopfzeile (Name, eigene Adresse)
-//          links: Direktverbindungen (TCP)   rechts: Chatverlauf
-//          unten: EIN Eingabefeld + Auswahl "An alle" oder "an einen Peer"
+// Aufbau:  Kopfzeile (Profil, eigene Adresse)
+//          links: Peers (automatisch per announce)   rechts: Chatverlauf
+//          unten: EIN Eingabefeld – an alle oder an den links gewählten Peer
 import QtQuick
 import QtQuick.Layouts
 // Material-Stil fest im Code gewählt ("compile-time style selection"):
@@ -18,10 +18,9 @@ ApplicationWindow {
     // "required" = QML bricht mit Fehler ab, falls es jemand vergisst.
     required property ChatController controller
 
-    // Ausgewähltes Ziel im Eingabebereich: 0 = alle (UDP), 1..n = Peer n-1 (TCP).
-    // -1 = nichts gewählt (nachdem ein Peer weggefallen ist, siehe unten).
-    property int targetIndex: 0
-    property int lastPeerCount: 0
+    // Gewähltes Ziel: leer = an alle (UDP), sonst senderId des Peers (TCP).
+    property string targetPeerId: ""
+    property string targetName: ""
 
     width: 1000
     height: 680
@@ -41,37 +40,17 @@ ApplicationWindow {
 
     // Eingabefeld nur leeren, wenn wirklich gesendet wurde.
     function send() {
-        const ok = targetIndex === 0
+        const ok = targetPeerId === ""
                  ? controller.sendBroadcast(messageInput.text)
-                 : controller.sendDirect(targetIndex - 1, messageInput.text)
+                 : controller.sendDirect(targetPeerId, messageInput.text)
         if (ok)
             messageInput.clear()
     }
 
-    // Auswahlliste an targetIndex angleichen. Nicht als Bindung, weil die
-    // ComboBox ihren Index selbst zurücksetzt, sobald sich ihr Modell ändert.
-    onTargetIndexChanged: syncTarget()
-    function syncTarget() {
-        targetBox.currentIndex = targetIndex
-    }
-
-    function connectToPeer() {
-        if (controller.connectToPeer(addressInput.text))
-            addressInput.clear()
-    }
-
-    // Peer-Liste hat sich geändert (Verbindung neu, Name per "hello", Trennung).
-    // Fällt ein Peer weg, verschieben sich die Indizes. Damit eine private
-    // Nachricht nie beim falschen Empfänger oder bei allen landet, muss der
-    // Nutzer dann das Ziel neu wählen.
-    Connections {
-        target: window.controller
-        function onPeersChanged() {
-            const count = window.controller.peers.length
-            if (count < window.lastPeerCount && window.targetIndex > 0)
-                window.targetIndex = -1
-            window.lastPeerCount = count
-        }
+    function selectTarget(peerId, name) {
+        targetPeerId = peerId
+        targetName = name
+        messageInput.forceActiveFocus()
     }
 
     // --- Kopfzeile ---------------------------------------------------------
@@ -92,18 +71,21 @@ ApplicationWindow {
             }
             Item { Layout.fillWidth: true }
 
-            Label { text: qsTr("Name:"); opacity: 0.85 }
-            TextField {
-                id: nameField
-                Layout.preferredWidth: 170
-                Material.containerStyle: Material.Filled
-                text: window.controller.displayName
-                selectByMouse: true
-                // Erst beim Verlassen/Enter übernehmen, nicht bei jedem Tastendruck.
-                onEditingFinished: window.controller.displayName = text
+            Label {
+                text: window.controller.status === ""
+                      ? window.controller.displayName
+                      : "%1 – %2".arg(window.controller.displayName).arg(window.controller.status)
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                Layout.maximumWidth: 260
+            }
+            Button {
+                text: qsTr("Profil …")
+                flat: true
+                onClicked: profileDialog.open()
             }
 
-            // Eigene Adresse: Das muss der andere für die Direktverbindung eintippen.
+            // Eigene Adresse: hilft bei der Fehlersuche (Firewall, falsches Netz).
             InfoChip { caption: qsTr("Meine IP"); value: window.controller.localAddresses }
             InfoChip { caption: qsTr("TCP"); value: window.controller.tcpPort }
             InfoChip { caption: qsTr("UDP"); value: window.controller.udpPort }
@@ -131,7 +113,7 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        // --- Linke Spalte: Direktverbindungen (TCP) --------------------------
+        // --- Linke Spalte: Peers (per announce gefunden) ------------------
         Pane {
             Layout.fillHeight: true
             Layout.preferredWidth: 280
@@ -140,41 +122,23 @@ ApplicationWindow {
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 10
+                spacing: 6
 
                 Label {
-                    text: qsTr("Direktverbindung (TCP)")
+                    text: qsTr("Peers im LAN (%1)").arg(peerList.count)
                     font.bold: true
                     font.pixelSize: 15
                 }
-                Label {
+
+                // Zurück zum Broadcast.
+                ItemDelegate {
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    opacity: 0.7
-                    font.pixelSize: 12
-                    text: qsTr("IP und TCP-Port des anderen eingeben. Auf demselben PC: 127.0.0.1:Port.")
-                }
-                TextField {
-                    id: addressInput
-                    Layout.fillWidth: true
-                    placeholderText: qsTr("z. B. 192.168.0.42:45455")
-                    selectByMouse: true
-                    onAccepted: window.connectToPeer()   // Enter-Taste
-                }
-                Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Verbinden")
-                    highlighted: true
-                    enabled: addressInput.text.trim().length > 0
-                    onClicked: window.connectToPeer()
+                    text: qsTr("An alle (Broadcast)")
+                    highlighted: window.targetPeerId === ""
+                    onClicked: window.selectTarget("", "")
                 }
 
                 MenuSeparator { Layout.fillWidth: true }
-
-                Label {
-                    text: qsTr("Verbunden (%1)").arg(peerList.count)
-                    font.bold: true
-                }
 
                 ListView {
                     id: peerList
@@ -184,15 +148,49 @@ ApplicationWindow {
                     model: window.controller.peers
 
                     // Klick auf einen Peer = ihn als Empfänger auswählen.
+                    // Die required properties entsprechen roleNames() in PeerModel.cpp.
                     delegate: ItemDelegate {
-                        required property string modelData
-                        required property int index
+                        id: peerRow
+                        required property string peerId
+                        required property string name
+                        required property string status
+                        required property string address
+                        required property int tcpPort
+                        required property bool online
+
                         width: ListView.view.width
-                        text: modelData
-                        highlighted: window.targetIndex === index + 1
-                        onClicked: {
-                            window.targetIndex = index + 1
-                            messageInput.forceActiveFocus()
+                        highlighted: window.targetPeerId === peerId
+                        onClicked: window.selectTarget(peerId, name)
+
+                        contentItem: RowLayout {
+                            spacing: 10
+                            // Online-Punkt: grün = meldet sich, grau = offline.
+                            Rectangle {
+                                width: 10
+                                height: 10
+                                radius: 5
+                                color: peerRow.online ? "#2E7D32" : "#9E9E9E"
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: peerRow.name
+                                    textFormat: Text.PlainText   // Text aus dem Netz
+                                    elide: Text.ElideRight
+                                    opacity: peerRow.online ? 1 : 0.5
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: peerRow.status !== "" ? peerRow.status
+                                                                : "%1:%2".arg(peerRow.address).arg(peerRow.tcpPort)
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 11
+                                    opacity: 0.6
+                                }
+                            }
                         }
                     }
 
@@ -202,7 +200,7 @@ ApplicationWindow {
                         wrapMode: Text.Wrap
                         opacity: 0.6
                         font.italic: true
-                        text: qsTr("Noch keine Verbindung.")
+                        text: qsTr("Noch niemand gefunden. Andere Instanzen erscheinen hier automatisch.")
                     }
                 }
             }
@@ -237,6 +235,7 @@ ApplicationWindow {
                     required property string messageText
                     required property string channel
                     required property bool outgoing
+                    required property string delivery   // "", "wird gesendet", "zugestellt", "nicht zugestellt"
 
                     readonly property bool isSystem: channel === "System"
                     readonly property color channelColor: channel === "Direkt" ? window.directColor
@@ -304,6 +303,14 @@ ApplicationWindow {
                                       .arg(row.time)
                             }
                             Label {
+                                visible: row.delivery !== ""
+                                font.pixelSize: 11
+                                font.bold: row.delivery === "nicht zugestellt"
+                                color: row.delivery === "nicht zugestellt" ? Material.color(Material.Red)
+                                                                          : row.channelColor
+                                text: row.delivery
+                            }
+                            Label {
                                 id: body
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
@@ -326,35 +333,65 @@ ApplicationWindow {
                     anchors.fill: parent
                     spacing: 8
 
-                    ComboBox {
-                        id: targetBox
-                        Layout.preferredWidth: 240
-                        // Eintrag 0 = Broadcast, danach alle verbundenen Peers.
-                        model: [qsTr("An alle (UDP)")].concat(
-                                   window.controller.peers.map(p => qsTr("Direkt: %1").arg(p)))
-                        onModelChanged: Qt.callLater(window.syncTarget)
-                        displayText: currentIndex < 0 ? qsTr("Empfänger wählen …") : currentText
-                        onActivated: index => window.targetIndex = index
+                    Label {
+                        text: window.targetPeerId === "" ? qsTr("An alle:")
+                                                         : qsTr("An %1:").arg(window.targetName)
+                        textFormat: Text.PlainText
+                        font.bold: true
+                        color: window.targetPeerId === "" ? window.broadcastColor : window.directColor
                     }
                     TextField {
                         id: messageInput
                         Layout.fillWidth: true
                         selectByMouse: true
-                        placeholderText: window.targetIndex === 0
+                        placeholderText: window.targetPeerId === ""
                                          ? qsTr("Nachricht an alle im LAN …")
-                                         : window.targetIndex > 0 ? qsTr("Private Nachricht …")
-                                                                  : qsTr("Erst links einen Empfänger wählen")
+                                         : qsTr("Private Nachricht …")
                         onAccepted: if (sendButton.enabled) window.send()   // Enter-Taste
                     }
                     Button {
                         id: sendButton
                         text: qsTr("Senden")
                         highlighted: true
-                        Material.accent: window.targetIndex > 0 ? Material.DeepOrange : Material.Teal
-                        enabled: window.targetIndex >= 0 && messageInput.text.trim().length > 0
+                        Material.accent: window.targetPeerId !== "" ? Material.DeepOrange : Material.Teal
+                        enabled: messageInput.text.trim().length > 0
                         onClicked: window.send()
                     }
                 }
+            }
+        }
+    }
+
+    // --- Profil-Dialog -----------------------------------------------------
+    Dialog {
+        id: profileDialog
+        title: qsTr("Öffentliches Profil")
+        anchors.centerIn: parent
+        modal: true
+        standardButtons: Dialog.Save | Dialog.Cancel
+
+        // Beim Öffnen die aktuellen Werte eintragen (Abbrechen verwirft Änderungen).
+        onAboutToShow: {
+            nameEdit.text = window.controller.displayName
+            statusEdit.text = window.controller.status
+        }
+        onAccepted: window.controller.saveProfile(nameEdit.text, statusEdit.text)
+
+        ColumnLayout {
+            spacing: 8
+            Label { text: qsTr("Anzeigename") }
+            TextField {
+                id: nameEdit
+                Layout.preferredWidth: 300
+                selectByMouse: true
+            }
+            Label { text: qsTr("Status (kurz)") }
+            TextField {
+                id: statusEdit
+                Layout.preferredWidth: 300
+                maximumLength: 80
+                placeholderText: qsTr("z. B. In der Bibliothek")
+                selectByMouse: true
             }
         }
     }
