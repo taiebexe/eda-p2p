@@ -105,13 +105,14 @@ QList<QHostAddress> UdpService::broadcastAddresses()
     return result;
 }
 
-bool UdpService::isDuplicate(const QByteArray& data)
+bool UdpService::isDuplicate(const QUuid& messageId)
 {
-    if (m_recentDatagrams.contains(data))
+    if (m_seenIds.contains(messageId))
         return true;
-    m_recentDatagrams.append(data);
-    if (m_recentDatagrams.size() > RecentDatagramCount)
-        m_recentDatagrams.removeFirst();  // Liste klein halten: nur die letzten 32
+    m_seenIds.insert(messageId);
+    m_seenOrder.enqueue(messageId);
+    if (m_seenOrder.size() > MaxRemembered)
+        m_seenIds.remove(m_seenOrder.dequeue());  // Speicher begrenzen: älteste ID vergessen
     return false;
 }
 
@@ -123,10 +124,6 @@ void UdpService::onReadyRead()
     while (m_socket->hasPendingDatagrams()) {
         const QNetworkDatagram datagram = m_socket->receiveDatagram();
 
-        // Dieselbe Nachricht über eine zweite Netzwerkkarte: schon gezeigt.
-        if (isDuplicate(datagram.data()))
-            continue;
-
         const std::optional<Message> message = Message::fromJson(datagram.data());
         if (!message)
             continue;  // fremdes oder kaputtes Paket: still ignorieren
@@ -134,6 +131,10 @@ void UdpService::onReadyRead()
         // Eigene Broadcasts kommen zurück. Die IP-Adresse taugt nicht als
         // Erkennung (zwei Instanzen auf einem PC haben dieselbe), die UUID schon.
         if (message->senderId == m_ownId)
+            continue;
+
+        // Dieselbe Nachricht über eine zweite Netzwerkkarte: schon gemeldet.
+        if (isDuplicate(message->messageId))
             continue;
 
         emit messageReceived(*message, datagram.senderAddress());

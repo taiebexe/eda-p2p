@@ -14,7 +14,8 @@ private slots:
     void roundTripKeepsAllFields();
     void roundTripKeepsUmlautsAndEmoji();
     void encodesTimestampAsUtcIso();
-    void helloHasEmptyPayloadObject();
+    void everyMessageGetsNewMessageId();
+    void allTypesRoundTrip();
     void rejectsInvalidInput_data();
     void rejectsInvalidInput();
 };
@@ -58,15 +59,49 @@ void TestMessage::encodesTimestampAsUtcIso()
     QCOMPARE(json.value(QStringLiteral("v")).toInt(), Message::ProtocolVersion);
 }
 
-void TestMessage::helloHasEmptyPayloadObject()
+void TestMessage::everyMessageGetsNewMessageId()
 {
-    const Message hello = Message::makeHello(QUuid::createUuid(), QStringLiteral("Ben"));
+    const QUuid id = QUuid::createUuid();
+    const Message a = Message::makeText(id, QStringLiteral("A"), QStringLiteral("x"));
+    const Message b = Message::makeText(id, QStringLiteral("A"), QStringLiteral("x"));
 
-    const std::optional<Message> decoded = Message::fromJson(hello.toJson());
+    QVERIFY(!a.messageId.isNull());
+    QVERIFY(a.messageId != b.messageId);  // gleicher Inhalt, trotzdem verschiedene Nachrichten
+    QCOMPARE(Message::fromJson(a.toJson())->messageId, a.messageId);
+}
 
-    QVERIFY(decoded.has_value());
-    QCOMPARE(decoded->type, MessageType::Hello);
-    QVERIFY(decoded->payload.isEmpty());
+void TestMessage::allTypesRoundTrip()
+{
+    const QUuid id = QUuid::createUuid();
+    const QString name = QStringLiteral("Ben");
+
+    const auto announce = Message::fromJson(
+        Message::makeAnnounce(id, name, QStringLiteral("in der Mensa"), 50002).toJson());
+    QVERIFY(announce.has_value());
+    QCOMPARE(announce->type, MessageType::Announce);
+    QCOMPARE(announce->payload.value(QStringLiteral("name")).toString(), name);
+    QCOMPARE(announce->payload.value(QStringLiteral("status")).toString(), QStringLiteral("in der Mensa"));
+    QCOMPARE(announce->payload.value(QStringLiteral("tcpPort")).toInt(), 50002);
+
+    const auto hello = Message::fromJson(Message::makeHello(id, name).toJson());
+    QVERIFY(hello.has_value());
+    QCOMPARE(hello->payload.value(QStringLiteral("name")).toString(), name);
+
+    const Message dm = Message::makeDm(id, name, QStringLiteral("psst"));
+    const auto dmDecoded = Message::fromJson(dm.toJson());
+    QVERIFY(dmDecoded.has_value());
+    QCOMPARE(dmDecoded->type, MessageType::Dm);
+    QCOMPARE(dmDecoded->text(), QStringLiteral("psst"));
+
+    const auto ack = Message::fromJson(Message::makeAck(id, name, dm.messageId).toJson());
+    QVERIFY(ack.has_value());
+    QCOMPARE(ack->type, MessageType::Ack);
+    QCOMPARE(ack->ackedId(), dm.messageId);
+
+    const auto bye = Message::fromJson(Message::makeBye(id, name).toJson());
+    QVERIFY(bye.has_value());
+    QCOMPARE(bye->type, MessageType::Bye);
+    QVERIFY(bye->payload.isEmpty());
 }
 
 // Datengetriebener Test: Jede Zeile ist ein eigener Fall mit Namen.
@@ -76,22 +111,34 @@ void TestMessage::rejectsInvalidInput_data()
 
     const QByteArray validId = QUuid::createUuid().toString(QUuid::WithoutBraces).toUtf8();
     const QByteArray ts = "\"2026-11-10T09:15:02.123Z\"";
+    const QByteArray mid = '"' + QUuid::createUuid().toString(QUuid::WithoutBraces).toUtf8() + '"';
     auto build = [&](const QByteArray& v, const QByteArray& type, const QByteArray& id,
-                     const QByteArray& timestamp, const QByteArray& payload) {
-        return "{\"v\":" + v + ",\"type\":" + type + ",\"senderId\":" + id
-             + ",\"senderName\":\"A\",\"timestamp\":" + timestamp + ",\"payload\":" + payload + "}";
+                     const QByteArray& timestamp, const QByteArray& payload,
+                     const QByteArray& messageId) {
+        QByteArray json = "{\"v\":" + v + ",\"type\":" + type + ",\"senderId\":" + id
+                        + ",\"senderName\":\"A\",\"timestamp\":" + timestamp + ",\"payload\":" + payload;
+        if (!messageId.isNull())
+            json += ",\"messageId\":" + messageId;
+        return json + "}";
     };
+    const QByteArray sid = '"' + validId + '"';
+
+    // Gegenprobe: Mit allen Feldern muss es klappen, sonst testen die Fälle unten nichts.
+    QVERIFY(Message::fromJson(build("2", "\"text\"", sid, ts, "{}", mid)).has_value());
 
     QTest::newRow("leer") << QByteArray();
     QTest::newRow("kein JSON") << QByteArray("hallo");
     QTest::newRow("JSON-Array") << QByteArray("[1,2,3]");
-    QTest::newRow("abgeschnitten") << QByteArray("{\"v\":1,\"type\":\"te");
-    QTest::newRow("falsche Version") << build("2", "\"text\"", '"' + validId + '"', ts, "{}");
+    QTest::newRow("abgeschnitten") << QByteArray("{\"v\":2,\"type\":\"te");
+    QTest::newRow("alte Version 1") << build("1", "\"text\"", sid, ts, "{}", mid);
+    QTest::newRow("zukünftige Version 3") << build("3", "\"text\"", sid, ts, "{}", mid);
     QTest::newRow("Version fehlt") << QByteArray("{\"type\":\"text\"}");
-    QTest::newRow("Typ leer") << build("1", "\"\"", '"' + validId + '"', ts, "{}");
-    QTest::newRow("ungültige ID") << build("1", "\"text\"", "\"abc\"", ts, "{}");
-    QTest::newRow("ungültiger Zeitstempel") << build("1", "\"text\"", '"' + validId + '"', "\"gestern\"", "{}");
-    QTest::newRow("payload kein Objekt") << build("1", "\"text\"", '"' + validId + '"', ts, "\"hi\"");
+    QTest::newRow("messageId fehlt") << build("2", "\"text\"", sid, ts, "{}", QByteArray());
+    QTest::newRow("messageId ungültig") << build("2", "\"text\"", sid, ts, "{}", "\"xyz\"");
+    QTest::newRow("Typ leer") << build("2", "\"\"", sid, ts, "{}", mid);
+    QTest::newRow("ungültige ID") << build("2", "\"text\"", "\"abc\"", ts, "{}", mid);
+    QTest::newRow("ungültiger Zeitstempel") << build("2", "\"text\"", sid, "\"gestern\"", "{}", mid);
+    QTest::newRow("payload kein Objekt") << build("2", "\"text\"", sid, ts, "\"hi\"", mid);
 }
 
 void TestMessage::rejectsInvalidInput()

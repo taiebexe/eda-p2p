@@ -51,27 +51,8 @@ sie. Die Tests brauchen also kein QML, und nichts wird doppelt kompiliert.
 
 ## Nachrichtenformat
 
-Eine Nachricht = ein JSON-Objekt (UTF-8, kompakt):
-
-```json
-{
-  "v": 1,
-  "type": "text",
-  "senderId": "6f1c2a9e-…",
-  "senderName": "Anna",
-  "timestamp": "2026-11-10T09:15:02.123Z",
-  "payload": { "text": "Hallo zusammen" }
-}
-```
-
-| Feld | Entscheidung |
-|---|---|
-| `v` | Protokollversion. Andere Versionen werden verworfen statt falsch gelesen. |
-| `type` | String, lesbar in Wireshark/Logs. Heute `text` und `hello` (Vorstellung nach TCP-Aufbau). |
-| `senderId` | QUuid pro Programmstart – eindeutig, auch bei gleicher IP. |
-| `senderName` | Anzeigename, frei wählbar, nicht eindeutig. |
-| `timestamp` | ISO 8601 in **UTC** mit Millisekunden: lesbar, keine Zeitzonenprobleme, als Text sortierbar. |
-| `payload` | **Immer ein Objekt**, damit neue Typen eigene Felder bekommen, ohne das Außenformat zu ändern. |
+Eine Nachricht = ein JSON-Objekt (UTF-8, kompakt). Felder, alle 6 Typen, Zeiten und
+Beispiele stehen in **[protocol.md](protocol.md)**.
 
 `Message::fromJson()` liefert `std::optional<Message>`: Fremde oder kaputte Pakete (jeder im LAN
 kann an unseren Port senden) werden still verworfen statt das Programm abstürzen zu lassen.

@@ -11,9 +11,30 @@ const QString kVersion = QStringLiteral("v");
 const QString kType = QStringLiteral("type");
 const QString kSenderId = QStringLiteral("senderId");
 const QString kSenderName = QStringLiteral("senderName");
+const QString kMessageId = QStringLiteral("messageId");
 const QString kTimestamp = QStringLiteral("timestamp");
 const QString kPayload = QStringLiteral("payload");
 const QString kText = QStringLiteral("text");
+
+// Gemeinsamer Teil aller Fabrikfunktionen: neue messageId, aktuelle Zeit.
+Message create(const QString& type, const QUuid& senderId, const QString& senderName,
+               const QJsonObject& payload)
+{
+    Message message;
+    message.type = type;
+    message.senderId = senderId;
+    message.senderName = senderName;
+    message.messageId = QUuid::createUuid();
+    message.timestamp = QDateTime::currentDateTimeUtc();
+    message.payload = payload;
+    return message;
+}
+
+QString uuidText(const QUuid& id)
+{
+    // Ohne geschweifte Klammern: kürzer und in anderen Sprachen leichter zu lesen.
+    return id.toString(QUuid::WithoutBraces);
+}
 } // namespace
 
 QByteArray Message::toJson() const
@@ -21,9 +42,9 @@ QByteArray Message::toJson() const
     const QJsonObject object{
         {kVersion, ProtocolVersion},
         {kType, type},
-        // Ohne geschweifte Klammern: kürzer und in anderen Sprachen leichter zu lesen.
-        {kSenderId, senderId.toString(QUuid::WithoutBraces)},
+        {kSenderId, uuidText(senderId)},
         {kSenderName, senderName},
+        {kMessageId, uuidText(messageId)},
         // ISO 8601 in UTC mit Millisekunden, z. B. "2026-11-10T09:15:02.123Z":
         // menschenlesbar, ohne Zeitzonen-Verwirrung und als Text sortierbar.
         {kTimestamp, timestamp.toUTC().toString(Qt::ISODateWithMs)},
@@ -58,6 +79,10 @@ std::optional<Message> Message::fromJson(const QByteArray& data)
 
     message.senderName = object.value(kSenderName).toString();
 
+    message.messageId = QUuid::fromString(object.value(kMessageId).toString());
+    if (message.messageId.isNull())
+        return std::nullopt;
+
     message.timestamp = QDateTime::fromString(object.value(kTimestamp).toString(), Qt::ISODateWithMs);
     if (!message.timestamp.isValid())
         return std::nullopt;
@@ -70,30 +95,47 @@ std::optional<Message> Message::fromJson(const QByteArray& data)
     return message;
 }
 
+Message Message::makeAnnounce(const QUuid& senderId, const QString& name, const QString& status,
+                              quint16 tcpPort)
+{
+    return create(MessageType::Announce, senderId, name,
+                  {{QStringLiteral("name"), name},
+                   {QStringLiteral("status"), status},
+                   {QStringLiteral("tcpPort"), tcpPort}});
+}
+
 Message Message::makeText(const QUuid& senderId, const QString& senderName, const QString& text)
 {
-    Message message;
-    message.type = MessageType::Text;
-    message.senderId = senderId;
-    message.senderName = senderName;
-    message.timestamp = QDateTime::currentDateTimeUtc();
-    message.payload = QJsonObject{{kText, text}};
-    return message;
+    return create(MessageType::Text, senderId, senderName, {{kText, text}});
 }
 
 Message Message::makeHello(const QUuid& senderId, const QString& senderName)
 {
-    Message message;
-    message.type = MessageType::Hello;
-    message.senderId = senderId;
-    message.senderName = senderName;
-    message.timestamp = QDateTime::currentDateTimeUtc();
+    return create(MessageType::Hello, senderId, senderName, {{QStringLiteral("name"), senderName}});
+}
+
+Message Message::makeDm(const QUuid& senderId, const QString& senderName, const QString& text)
+{
+    return create(MessageType::Dm, senderId, senderName, {{kText, text}});
+}
+
+Message Message::makeAck(const QUuid& senderId, const QString& senderName, const QUuid& ackedId)
+{
+    return create(MessageType::Ack, senderId, senderName, {{kMessageId, uuidText(ackedId)}});
+}
+
+Message Message::makeBye(const QUuid& senderId, const QString& senderName)
+{
     // Leeres Objekt statt fehlendem Feld: payload ist laut Format immer ein Objekt.
-    message.payload = QJsonObject{};
-    return message;
+    return create(MessageType::Bye, senderId, senderName, {});
 }
 
 QString Message::text() const
 {
     return payload.value(kText).toString();
+}
+
+QUuid Message::ackedId() const
+{
+    return QUuid::fromString(payload.value(kMessageId).toString());
 }

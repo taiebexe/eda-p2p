@@ -16,7 +16,6 @@ ChatController::ChatController(const QString& displayName, quint16 udpPort, quin
     , m_udp(new UdpService(m_ownId, this))
     , m_tcp(new TcpService(this))
 {
-    //!
     // Alle Verbindungen zwischen Netzwerk und Oberfläche laufen über Signale.
     // Die Services wissen nicht, wer zuhört – lose Kopplung.
     connect(m_udp, &UdpService::messageReceived, this,
@@ -141,7 +140,7 @@ bool ChatController::sendDirect(int peerIndex, const QString& text)
         return false;
 
     const PeerInfo& peer = m_peers.at(peerIndex);
-    const Message message = Message::makeText(m_ownId, m_displayName, trimmed);
+    const Message message = Message::makeDm(m_ownId, m_displayName, trimmed);
     if (!m_tcp->send(peer.connectionId, message)) {
         logSystem(tr("Senden an %1 fehlgeschlagen.").arg(peer.address));
         return false;
@@ -200,7 +199,7 @@ void ChatController::onTcpMessage(int connectionId, const Message& message)
         m_peers[index].name = message.senderName;
         emit peersChanged();
         logSystem(tr("%1 ist jetzt direkt verbunden.").arg(message.senderName));
-    } else if (message.type == MessageType::Text) {
+    } else if (message.type == MessageType::Dm) {
         m_chatLog.append({message.timestamp, message.senderName, message.text(),
                           ChatLogModel::Channel::Direct, false});
     }

@@ -126,7 +126,7 @@ void TestNetwork::udpIgnoresDuplicateDatagrams()
 {
     // Hat ein Rechner mehrere Netzwerkkarten, schicken wir denselben Broadcast
     // über jede Karte – ein Empfänger kann ihn also mehrfach bekommen.
-    // Simuliert: dieselbe Nachricht (identische Bytes) zweimal senden.
+    // Simuliert: dieselbe Nachricht (gleiche messageId) zweimal senden.
     const quint16 port = 45998;
     const QUuid idA = QUuid::createUuid();
     UdpService a(idA);

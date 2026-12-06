@@ -6,6 +6,8 @@
 #include <QHostAddress>
 #include <QList>
 #include <QObject>
+#include <QQueue>
+#include <QSet>
 #include <QUuid>
 
 class QUdpSocket;
@@ -49,13 +51,15 @@ private slots:
 
 private:
     QUdpSocket* m_socket;  // Kind-Objekt: Qt löscht es automatisch mit uns
-    // Kommt dieselbe Nachricht über zwei Netzwerkkarten doppelt an, sind die
-    // Bytes identisch (gleiche senderId, gleicher Zeitstempel auf die
-    // Millisekunde). Die letzten paar Datagramme merken wir uns zum Vergleich.
-    bool isDuplicate(const QByteArray& data);
-    static constexpr int RecentDatagramCount = 32;
+    // Wir senden über JEDE Netzwerkkarte – ein Empfänger mit zwei Karten im
+    // selben Netz bekommt eine Nachricht also mehrfach. Erkennung über die
+    // messageId: Die letzten MaxRemembered IDs merken wir uns.
+    // QSet für schnelles Nachschlagen, QQueue für "älteste zuerst vergessen".
+    bool isDuplicate(const QUuid& messageId);
+    static constexpr int MaxRemembered = 500;
 
     QUuid m_ownId;
     quint16 m_port = 0;
-    QList<QByteArray> m_recentDatagrams;
+    QSet<QUuid> m_seenIds;
+    QQueue<QUuid> m_seenOrder;
 };
