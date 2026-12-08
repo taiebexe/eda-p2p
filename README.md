@@ -5,7 +5,7 @@ im lokalen Netz. Projekt im Modul EDA, TH Köln, WS 2026/27.
 
 **Stand Meilenstein 15.12.2026 (Aufgabenblatt 2)**
 - Peers finden sich **automatisch** (UDP-`announce` alle 3 s, offline nach 10 s oder `bye`)
-- Öffentliches **Profil** (Name + Status), gespeichert mit QSettings
+- Öffentliches **Profil** (Name + Status + Auswahl male/female/other), gespeichert mit QSettings
 - Textnachrichten an alle per **UDP-Broadcast**, Duplikate per `messageId` erkannt
 - **Direktnachrichten per TCP** mit Empfangsbestätigung (`ack`), sonst „nicht zugestellt“
 - Mehrere Instanzen auf einem PC möglich (verschiedene `--tcp-port`)
@@ -143,7 +143,8 @@ Nach spätestens 3 s steht jeder bei den anderen links in der Peer-Liste (grüne
 | `-u, --udp-port` | 45454 | Broadcast-„Kanal“ – **bei allen gleich** |
 | `-t, --tcp-port` | 45455 | eigener Port für Direktnachrichten – **pro Instanz auf einem Rechner verschieden**. Ist er belegt, wählt die App automatisch einen freien. Das Profil wird pro TCP-Port gespeichert. |
 
-1. **Profil:** oben *Profil …* → Name und Status → *Save*. Die anderen sehen es sofort.
+1. **Profil:** oben *Profil …* → Name, Status und Dropdown *Geschlecht* (male / female / other) → *Save*.
+   Die anderen sehen es sofort in ihrer Peer-Liste (kleine Kapsel neben dem Namen).
 2. **An alle:** links *An alle (Broadcast)* wählen → Text → *Senden* (oder Enter). Erscheint **grün**.
 3. **Direktnachricht:** links auf einen Peer klicken → Text → *Senden*. Erscheint **orange** mit
    Status *wird gesendet* → *zugestellt* bzw. **nicht zugestellt** (kein Ack in 5 s).

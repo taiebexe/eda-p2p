@@ -16,8 +16,8 @@
 class PeerModel : public QAbstractListModel
 {
     Q_OBJECT
-    QML_ELEMENT
-    QML_UNCREATABLE("PeerModel wird vom ChatController bereitgestellt.")
+        QML_ELEMENT
+        QML_UNCREATABLE("PeerModel wird vom ChatController bereitgestellt.")
 
 public:
     static constexpr int DefaultTimeoutMs = 10000;
@@ -27,6 +27,7 @@ public:
         QUuid id;
         QString name;
         QString status;
+        QString gender;  // male / female / other (oder leer, wenn unbekannt)
         QString address;
         quint16 tcpPort = 0;
         qint64 lastSeenMs = 0;  // Zeitpunkt des letzten announce (m_clock)
@@ -40,6 +41,7 @@ public:
         AddressRole,
         TcpPortRole,
         OnlineRole,
+        GenderRole,
     };
 
     // timeoutMs einstellbar, damit der Test nicht 10 s warten muss.
@@ -51,7 +53,7 @@ public:
 
     // announce empfangen: neuen Peer anlegen oder vorhandenen aktualisieren.
     void upsert(const QUuid& id, const QString& name, const QString& status,
-                const QString& address, quint16 tcpPort);
+        const QString& address, quint16 tcpPort, const QString& gender = QString());
     // bye empfangen.
     void setOffline(const QUuid& id);
     // Kopie des Peers; unbekannt -> Peer mit leerer id.

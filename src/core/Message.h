@@ -11,13 +11,29 @@
 // Nachrichtentypen als Konstanten statt verstreuter String-Literale:
 // Ein Tippfehler wird so zum Compilerfehler statt zum stillen Protokollfehler.
 namespace MessageType {
-inline const QString Announce = QStringLiteral("announce");  // UDP: "ich bin da" + Profil, alle 3 s
-inline const QString Text = QStringLiteral("text");          // UDP: Chattext an alle
-inline const QString Hello = QStringLiteral("hello");        // TCP: erste Nachricht nach Verbindungsaufbau
-inline const QString Dm = QStringLiteral("dm");              // TCP: Direktnachricht
-inline const QString Ack = QStringLiteral("ack");            // TCP: Empfangsbestätigung für eine dm
-inline const QString Bye = QStringLiteral("bye");            // UDP: "ich gehe" beim Beenden
+    inline const QString Announce = QStringLiteral("announce");  // UDP: "ich bin da" + Profil, alle 3 s
+    inline const QString Text = QStringLiteral("text");          // UDP: Chattext an alle
+    inline const QString Hello = QStringLiteral("hello");        // TCP: erste Nachricht nach Verbindungsaufbau
+    inline const QString Dm = QStringLiteral("dm");              // TCP: Direktnachricht
+    inline const QString Ack = QStringLiteral("ack");            // TCP: Empfangsbestätigung für eine dm
+    inline const QString Bye = QStringLiteral("bye");            // UDP: "ich gehe" beim Beenden
 }
+
+// Auswahl im Profil. Auf der Leitung als kleingeschriebener Text (Feld "gender"
+// im announce), die Werte sind zugleich die Einträge des Dropdowns in QML.
+namespace Gender {
+    inline const QString Male = QStringLiteral("male");
+    inline const QString Female = QStringLiteral("female");
+    inline const QString Other = QStringLiteral("other");
+
+    // Daten aus dem Netz sind nie vertrauenswürdig: Alles, was nicht exakt
+    // "male" oder "female" ist (fehlendes Feld, Tippfehler, Fremdprogramm),
+    // wird zu "other". So kann nie beliebiger Text in der Peer-Liste landen.
+    inline QString normalize(const QString& value)
+    {
+        return (value == Male || value == Female) ? value : Other;
+    }
+} // namespace Gender
 
 // Eine Nachricht unseres Protokolls – reine Daten, kein Netzwerk, kein QObject.
 // Deshalb kann sie kopiert, in Listen gespeichert und ohne Sockets getestet werden.
@@ -47,8 +63,9 @@ struct Message
     static std::optional<Message> fromJson(const QByteArray& data);
 
     // Fabrikfunktionen: je Typ eine, damit die Payload-Felder nur hier stehen.
+    // gender hat einen Standardwert, damit bestehende Aufrufe (z. B. in Tests) weiter passen.
     static Message makeAnnounce(const QUuid& senderId, const QString& name, const QString& status,
-                                quint16 tcpPort);
+        quint16 tcpPort, const QString& gender = Gender::Other);
     static Message makeText(const QUuid& senderId, const QString& senderName, const QString& text);
     static Message makeHello(const QUuid& senderId, const QString& senderName);
     static Message makeDm(const QUuid& senderId, const QString& senderName, const QString& text);

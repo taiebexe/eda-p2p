@@ -29,6 +29,7 @@ QVariant PeerModel::data(const QModelIndex& index, int role) const
     case AddressRole: return peer.address;
     case TcpPortRole: return peer.tcpPort;
     case OnlineRole:  return peer.online;
+    case GenderRole:  return peer.gender;
     default:          return {};
     }
 }
@@ -36,17 +37,18 @@ QVariant PeerModel::data(const QModelIndex& index, int role) const
 QHash<int, QByteArray> PeerModel::roleNames() const
 {
     return {
-        {PeerIdRole, "peerId"},
-        {NameRole, "name"},
-        {StatusRole, "status"},
-        {AddressRole, "address"},
-        {TcpPortRole, "tcpPort"},
-        {OnlineRole, "online"},
+        { PeerIdRole, "peerId" },
+        { NameRole, "name" },
+        { StatusRole, "status" },
+        { AddressRole, "address" },
+        { TcpPortRole, "tcpPort" },
+        { OnlineRole, "online" },
+        { GenderRole, "gender" },
     };
 }
 
 void PeerModel::upsert(const QUuid& id, const QString& name, const QString& status,
-                       const QString& address, quint16 tcpPort)
+    const QString& address, quint16 tcpPort, const QString& gender)
 {
     int row = indexOf(id);
     if (row < 0) {
@@ -61,6 +63,7 @@ void PeerModel::upsert(const QUuid& id, const QString& name, const QString& stat
     Peer& peer = m_peers[row];
     peer.name = name;
     peer.status = status;
+    peer.gender = gender;
     peer.address = address;
     peer.tcpPort = tcpPort;
     peer.lastSeenMs = m_clock.elapsed();

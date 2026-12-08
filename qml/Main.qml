@@ -22,6 +22,9 @@ ApplicationWindow {
     property string targetPeerId: ""
     property string targetName: ""
 
+    // Auswahl im Profil-Dropdown; die Werte sind zugleich die Codes im Protokoll.
+    readonly property var genderOptions: ["male", "female", "other"]
+
     width: 1000
     height: 680
     minimumWidth: 720
@@ -157,6 +160,7 @@ ApplicationWindow {
                         required property string address
                         required property int tcpPort
                         required property bool online
+                        required property string gender
 
                         width: ListView.view.width
                         highlighted: window.targetPeerId === peerId
@@ -174,12 +178,34 @@ ApplicationWindow {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 0
-                                Label {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    text: peerRow.name
-                                    textFormat: Text.PlainText   // Text aus dem Netz
-                                    elide: Text.ElideRight
-                                    opacity: peerRow.online ? 1 : 0.5
+                                    spacing: 6
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: peerRow.name
+                                        textFormat: Text.PlainText   // Text aus dem Netz
+                                        elide: Text.ElideRight
+                                        opacity: peerRow.online ? 1 : 0.5
+                                    }
+                                    // Kleine Kapsel mit der gewählten Angabe (male / female / other).
+                                    Rectangle {
+                                        visible: peerRow.gender !== ""
+                                        radius: 8
+                                        color: "transparent"
+                                        border.width: 1
+                                        border.color: Qt.rgba(0.5, 0.5, 0.5, 0.7)
+                                        opacity: peerRow.online ? 1 : 0.5
+                                        implicitWidth: genderText.implicitWidth + 12
+                                        implicitHeight: genderText.implicitHeight + 2
+                                        Label {
+                                            id: genderText
+                                            anchors.centerIn: parent
+                                            text: peerRow.gender
+                                            textFormat: Text.PlainText
+                                            font.pixelSize: 10
+                                        }
+                                    }
                                 }
                                 Label {
                                     Layout.fillWidth: true
@@ -374,8 +400,12 @@ ApplicationWindow {
         onAboutToShow: {
             nameEdit.text = window.controller.displayName
             statusEdit.text = window.controller.status
+            // Unbekannter Wert -> letzter Eintrag ("other").
+            const index = window.genderOptions.indexOf(window.controller.gender)
+            genderEdit.currentIndex = index >= 0 ? index : window.genderOptions.length - 1
         }
-        onAccepted: window.controller.saveProfile(nameEdit.text, statusEdit.text)
+        onAccepted: window.controller.saveProfile(nameEdit.text, statusEdit.text,
+                                                  genderEdit.currentText)
 
         ColumnLayout {
             spacing: 8
@@ -392,6 +422,12 @@ ApplicationWindow {
                 maximumLength: 80
                 placeholderText: qsTr("z. B. In der Bibliothek")
                 selectByMouse: true
+            }
+            Label { text: qsTr("Geschlecht") }
+            ComboBox {
+                id: genderEdit
+                Layout.preferredWidth: 300
+                model: window.genderOptions
             }
         }
     }

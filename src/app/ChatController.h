@@ -25,24 +25,25 @@ class UdpService;
 class ChatController : public QObject
 {
     Q_OBJECT
-    QML_ELEMENT
-    QML_UNCREATABLE("ChatController wird in main.cpp erzeugt.")
+        QML_ELEMENT
+        QML_UNCREATABLE("ChatController wird in main.cpp erzeugt.")
 
-    // NOTIFY-Signal: Ändert sich der Wert, aktualisiert QML alle Bindungen.
-    Q_PROPERTY(QString displayName READ displayName NOTIFY profileChanged)
-    Q_PROPERTY(QString status READ status NOTIFY profileChanged)
-    Q_PROPERTY(int udpPort READ udpPort NOTIFY portsChanged)
-    Q_PROPERTY(int tcpPort READ tcpPort NOTIFY portsChanged)
-    Q_PROPERTY(QString localAddresses READ localAddresses CONSTANT)
-    Q_PROPERTY(PeerModel* peers READ peers CONSTANT)
-    Q_PROPERTY(ChatLogModel* chatLog READ chatLog CONSTANT)
+        // NOTIFY-Signal: Ändert sich der Wert, aktualisiert QML alle Bindungen.
+        Q_PROPERTY(QString displayName READ displayName NOTIFY profileChanged)
+        Q_PROPERTY(QString status READ status NOTIFY profileChanged)
+        Q_PROPERTY(QString gender READ gender NOTIFY profileChanged)
+        Q_PROPERTY(int udpPort READ udpPort NOTIFY portsChanged)
+        Q_PROPERTY(int tcpPort READ tcpPort NOTIFY portsChanged)
+        Q_PROPERTY(QString localAddresses READ localAddresses CONSTANT)
+        Q_PROPERTY(PeerModel* peers READ peers CONSTANT)
+        Q_PROPERTY(ChatLogModel* chatLog READ chatLog CONSTANT)
 
 public:
     static constexpr int AnnounceIntervalMs = 3000;
     static constexpr int AckTimeoutMs = 5000;
 
     ChatController(const QString& defaultName, quint16 udpPort, quint16 tcpPort,
-                   QObject* parent = nullptr);
+        QObject* parent = nullptr);
     ~ChatController() override;  // sendet "bye"
 
     // Öffnet die Ports und startet die announce-Schleife.
@@ -51,6 +52,7 @@ public:
 
     QString displayName() const { return m_profile.name(); }
     QString status() const { return m_profile.status(); }
+    QString gender() const { return m_profile.gender(); }
     int udpPort() const;
     int tcpPort() const;
     QString localAddresses() const;
@@ -58,7 +60,7 @@ public:
     ChatLogModel* chatLog() { return &m_chatLog; }
 
     // Speichern + sofort announce, damit die anderen die Änderung gleich sehen.
-    Q_INVOKABLE void saveProfile(const QString& name, const QString& status);
+    Q_INVOKABLE void saveProfile(const QString& name, const QString& status, const QString& gender);
     // Rückgabe bool: QML leert das Eingabefeld nur, wenn wirklich gesendet wurde.
     Q_INVOKABLE bool sendBroadcast(const QString& text);
     Q_INVOKABLE bool sendDirect(const QString& peerId, const QString& text);

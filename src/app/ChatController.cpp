@@ -8,13 +8,13 @@
 #include <QStringList>
 
 ChatController::ChatController(const QString& defaultName, quint16 udpPort, quint16 tcpPort,
-                               QObject* parent)
+    QObject* parent)
     : QObject(parent)
     , m_ownId(QUuid::createUuid())
     , m_requestedUdpPort(udpPort)
     , m_requestedTcpPort(tcpPort)
     , m_profile(defaultName.trimmed().isEmpty() ? tr("Anonym") : defaultName.trimmed(),
-                QString::number(tcpPort))
+        QString::number(tcpPort))
     , m_udp(new UdpService(m_ownId, this))
     , m_tcp(new TcpService(this))
 {
@@ -24,7 +24,7 @@ ChatController::ChatController(const QString& defaultName, quint16 udpPort, quin
     connect(m_udp, &UdpService::errorOccurred, this, &ChatController::logSystem);
 
     connect(m_tcp, &TcpService::peerConnected, this,
-            [this](int connectionId, const QString&) { onTcpConnected(connectionId); });
+        [this](int connectionId, const QString&) { onTcpConnected(connectionId); });
     connect(m_tcp, &TcpService::peerDisconnected, this, &ChatController::onTcpDisconnected);
     connect(m_tcp, &TcpService::messageReceived, this, &ChatController::onTcpMessage);
     connect(m_tcp, &TcpService::errorOccurred, this, &ChatController::logSystem);
@@ -50,9 +50,9 @@ void ChatController::start()
         for (const QHostAddress& address : UdpService::broadcastAddresses())
             targets.append(address.toString());
         logSystem(tr("UDP-Broadcast aktiv auf Port %1, sende an: %2.")
-                      .arg(m_udp->port())
-                      .arg(targets.isEmpty() ? tr("255.255.255.255 (kein Netzwerk gefunden)")
-                                             : targets.join(QStringLiteral(", "))));
+            .arg(m_udp->port())
+            .arg(targets.isEmpty() ? tr("255.255.255.255 (kein Netzwerk gefunden)")
+                : targets.join(QStringLiteral(", "))));
     }
 
     // Ist der TCP-Port belegt (z. B. zweite Instanz ohne --tcp-port), lassen
@@ -70,13 +70,13 @@ void ChatController::start()
     m_announceTimer.start();
 }
 
-void ChatController::saveProfile(const QString& name, const QString& status)
+void ChatController::saveProfile(const QString& name, const QString& status, const QString& gender)
 {
     const QString trimmedName = name.trimmed();
     if (trimmedName.isEmpty())
         return;
     // "Kurzer" Status: auf 80 Zeichen begrenzen, damit die Peer-Liste lesbar bleibt.
-    m_profile.save(trimmedName, status.trimmed().left(80));
+    m_profile.save(trimmedName, status.trimmed().left(80), Gender::normalize(gender));
     emit profileChanged();
     sendAnnounce();
 }
@@ -114,8 +114,8 @@ bool ChatController::sendBroadcast(const QString& text)
 
     // Eigene Nachrichten trägt der Controller selbst ein – der UdpService
     // filtert das Echo ja heraus.
-    m_chatLog.append({message.timestamp, displayName(), trimmed,
-                      ChatLogModel::Channel::Broadcast, true});
+    m_chatLog.append({ message.timestamp, displayName(), trimmed,
+                      ChatLogModel::Channel::Broadcast, true });
     return true;
 }
 
@@ -127,9 +127,9 @@ bool ChatController::sendDirect(const QString& peerId, const QString& text)
         return false;
 
     const Message dm = Message::makeDm(m_ownId, displayName(), trimmed);
-    const int row = m_chatLog.append({dm.timestamp, tr("%1 → %2").arg(displayName(), peer.name),
+    const int row = m_chatLog.append({ dm.timestamp, tr("%1 → %2").arg(displayName(), peer.name),
                                       trimmed, ChatLogModel::Channel::Direct, true,
-                                      ChatLogModel::Delivery::Pending});
+                                      ChatLogModel::Delivery::Pending });
 
     // Offene Verbindung wiederverwenden, sonst eine neue zur Adresse aus dem announce.
     int connectionId = m_connectionByPeer.value(peer.id, 0);
@@ -137,7 +137,7 @@ bool ChatController::sendDirect(const QString& peerId, const QString& text)
         connectionId = m_tcp->connectToPeer(peer.address, peer.tcpPort);
         m_connectionByPeer.insert(peer.id, connectionId);
     }
-    m_pending.insert(dm.messageId, {row, connectionId});
+    m_pending.insert(dm.messageId, { row, connectionId });
 
     // Steht die Verbindung noch nicht, senden wir nach dem Aufbau (onTcpConnected).
     if (!m_tcp->send(connectionId, dm))
@@ -148,14 +148,14 @@ bool ChatController::sendDirect(const QString& peerId, const QString& text)
     QTimer::singleShot(AckTimeoutMs, this, [this, id = dm.messageId] {
         if (m_pending.contains(id))
             markFailed(id);
-    });
+        });
     return true;
 }
 
 void ChatController::sendAnnounce()
 {
     if (m_tcp->serverPort() != 0)
-        m_udp->sendBroadcast(Message::makeAnnounce(m_ownId, displayName(), status(), m_tcp->serverPort()));
+        m_udp->sendBroadcast(Message::makeAnnounce(m_ownId, displayName(), status(), m_tcp->serverPort(), gender()));
 }
 
 void ChatController::onUdpMessage(const Message& message, const QHostAddress& from)
@@ -165,13 +165,16 @@ void ChatController::onUdpMessage(const Message& message, const QHostAddress& fr
         if (port <= 0 || port > 65535)
             return;  // ohne gültigen Port können wir ihn nicht erreichen
         m_peers.upsert(message.senderId, message.payload.value(QStringLiteral("name")).toString(),
-                       message.payload.value(QStringLiteral("status")).toString(),
-                       from.toString(), static_cast<quint16>(port));
-    } else if (message.type == MessageType::Bye) {
+            message.payload.value(QStringLiteral("status")).toString(),
+            from.toString(), static_cast<quint16>(port),
+            Gender::normalize(message.payload.value(QStringLiteral("gender")).toString()));
+    }
+    else if (message.type == MessageType::Bye) {
         m_peers.setOffline(message.senderId);
-    } else if (message.type == MessageType::Text) {
-        m_chatLog.append({message.timestamp, message.senderName, message.text(),
-                          ChatLogModel::Channel::Broadcast, false});
+    }
+    else if (message.type == MessageType::Text) {
+        m_chatLog.append({ message.timestamp, message.senderName, message.text(),
+                          ChatLogModel::Channel::Broadcast, false });
     }
     // Unbekannte Typen ignorieren: Neuere Versionen dürfen neue Typen senden,
     // ohne dass ältere abstürzen.
@@ -220,12 +223,14 @@ void ChatController::onTcpMessage(int connectionId, const Message& message)
         // Eingehende Verbindung merken, damit Antworten sie wiederverwenden.
         if (!m_connectionByPeer.contains(message.senderId))
             m_connectionByPeer.insert(message.senderId, connectionId);
-    } else if (message.type == MessageType::Dm) {
-        m_chatLog.append({message.timestamp, message.senderName, message.text(),
-                          ChatLogModel::Channel::Direct, false});
+    }
+    else if (message.type == MessageType::Dm) {
+        m_chatLog.append({ message.timestamp, message.senderName, message.text(),
+                          ChatLogModel::Channel::Direct, false });
         // Jede dm wird bestätigt – über dieselbe Verbindung.
         m_tcp->send(connectionId, Message::makeAck(m_ownId, displayName(), message.messageId));
-    } else if (message.type == MessageType::Ack) {
+    }
+    else if (message.type == MessageType::Ack) {
         const auto it = m_pending.find(message.ackedId());
         if (it != m_pending.end()) {
             m_chatLog.setDelivery(it.value().logRow, ChatLogModel::Delivery::Delivered);
@@ -242,6 +247,6 @@ void ChatController::markFailed(const QUuid& messageId)
 
 void ChatController::logSystem(const QString& text)
 {
-    m_chatLog.append({QDateTime::currentDateTimeUtc(), tr("System"), text,
-                      ChatLogModel::Channel::System, false});
+    m_chatLog.append({ QDateTime::currentDateTimeUtc(), tr("System"), text,
+                      ChatLogModel::Channel::System, false });
 }
