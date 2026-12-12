@@ -1,125 +1,147 @@
-# Präsentation Meilenstein 10.11.2026
+# Präsentation Meilenstein 15.12.2026 (Aufgabenblatt 2)
 
-## 1. Entwicklungsumgebung
+> Die Fassung für den Meilenstein 10.11.2026 steht in der Git-Historie dieser Datei.
 
-- Alle drei haben **Qt 6** + **CMake** + Compiler installiert. Mindestens **Qt 6.5** ist nötig
-  (so steht es in `CMakeLists.txt`: `find_package(Qt6 6.5 ...)`).
-  - Taieb Bourbia: macOS, **Qt 6.12.0**, CMake 3.30.5, Ninja, Apple Clang 21 – baut, alle 3 Tests grün
-  - Die beiden Windows-Rechner im Team: Visual Studio 2022 + Qt VS Tools, MSVC 2022 (64-bit),
-    Qt 6 über den Qt Online Installer. Projekt wird per „Ordner öffnen“ mit `CMakePresets.json` geladen.
-- Ein gemeinsames Build-System: **CMake + CMakePresets.json**. Jede/r nutzt die IDE der Wahl.
-- Beweis: Projekt baut auf **Windows und macOS**, `ctest` → alle Tests grün.
+## 1. Was seit dem 10.11. dazugekommen ist
 
-## 2. Team-Workflow
+| 10.11. | **15.12.** |
+|---|---|
+| Peer per Hand verbinden: IP + Port eintippen | Peers finden sich **automatisch** (`announce` per UDP alle 3 s) |
+| Name nur per `--name` | **Profil**: Name, Status, Geschlecht (male/female/other), gespeichert mit `QSettings` |
+| Peer verschwindet nur bei Verbindungsabbruch | Peer-Liste mit **online/offline** (10 s ohne `announce` oder sofort bei `bye`) |
+| Direktnachricht ohne Rückmeldung | **Empfangsbestätigung** (`ack`): *wird gesendet* → *zugestellt* / *nicht zugestellt* (5 s) |
+| Protokoll v1 | **Protokoll v2**: `messageId` in jeder Nachricht, Duplikaterkennung |
+| 3 Testprogramme | 4 Testprogramme (neu: `tst_peermodel`) |
 
-- GitHub-Repo, `main` geschützt, Arbeit nur über **Feature-Branches + Pull Requests**
-- Jeder PR braucht **1 Review** von einem anderen Teammitglied
-- Aufgaben als **GitHub Issues**, Fortschritt im **Project Board**
-- Aufteilung: Protokoll + Tests · Netzwerk · Oberfläche + Doku. Jede/r reviewt die anderen Bereiche.
-- Konventionen: Bezeichner Englisch, Kommentare/UI Deutsch. Details in `CONTRIBUTING.md`.
+## 2. Entwicklungsumgebung
+
+- Gemeinsames Build-System: **CMake + CMakePresets.json**, Qt wird über `QTDIR` gefunden.
+  Jede/r nutzt die IDE der Wahl (Visual Studio 2022, Qt Creator, Kommandozeile).
+- Mindestens **Qt 6.5** (`find_package(Qt6 6.5 ...)`). Im Team gebaut mit Qt 6.10 und 6.12.
+- Plattformen: **Windows** (MSVC 2022) und **macOS** (Apple Clang). `ctest` → alle 4 Tests grün.
 
 ## 3. Architektur (1 Folie)
 
 - Diagramm aus `docs/architecture.md`
 - Drei Schichten: **QML** (Anzeige) → **ChatController** (Brücke) → **UdpService / TcpService** (Netzwerk)
-- Nachricht = **JSON** mit `type, senderId, senderName, timestamp, payload`
-- TCP-Framing mit **4-Byte-Längenpräfix**
-- Alles über **Signale/Slots**, kein Blockieren, keine eigenen Threads
+- Grundregel: Netzwerk kennt die Oberfläche nicht, die Oberfläche fasst keinen Socket an –
+  alles über **Signale/Slots**, kein Blockieren, keine eigenen Threads
+- Neu in `src/app`: **PeerModel** (Peer-Liste mit Offline-Timer) und **ProfileStore** (Profil speichern)
 
-## 4. Demo-Ablauf (ca. 5 Minuten)
+## 4. Protokoll v2 (1 Folie)
 
-Vorbereitung: beide Laptops im **Handy-Hotspot**, App vorher einmal gestartet
+- Jede Nachricht = **ein JSON-Objekt**: `v, type, senderId, senderName, messageId, timestamp, payload`
+- 6 Typen:
+  - UDP-Broadcast: `announce` (Profil + TCP-Port), `text` (an alle), `bye` (beim Beenden)
+  - TCP: `hello` (nach Verbindungsaufbau), `dm` (Direktnachricht), `ack` (Bestätigung jeder `dm`)
+- Zeiten: **3 s** announce · **10 s** bis offline · **5 s** bis „nicht zugestellt“
+- TCP-Framing mit **4-Byte-Längenpräfix** (Big Endian, max. 16 MiB)
+- Details und Beispiele: `docs/protocol.md`
+
+## 5. Demo-Ablauf (ca. 5–7 Minuten)
+
+Vorbereitung: zwei Laptops im **Handy-Hotspot**, App vorher einmal gestartet
 (Firewall-/macOS-Dialog bestätigt), Schriftgröße groß, Benachrichtigungen aus.
 
-1. **Laptop 1** zeigen: `--name Anna`. Oben „Meine IP“ und Ports erklären.
-2. **Laptop 2** starten: `--name Ben`.
-3. **UDP-Broadcast**: Anna schreibt „Hallo an alle“ → erscheint bei Ben.
-   Hinweis: Anna sieht die Nachricht nur einmal → eigener Broadcast wird über die UUID gefiltert.
-4. Ben antwortet per Broadcast.
-5. **TCP**: Ben gibt links Annas IP (oben in Annas Fenster bei *Meine IP*) mit `:45455` ein → *Verbinden*
-   → beide sehen „… ist jetzt direkt verbunden“ und den Namen (hello-Handshake).
-6. **Direktnachrichten** in beide Richtungen: links auf den Namen klicken, schreiben, *Senden*.
-   Farben erklären: **grün** = an alle (UDP), **orange** = direkt (TCP).
-7. **Fehlerfall**: Anna schließt die App → Ben bekommt „Verbindung getrennt“, App läuft weiter.
-8. Optional: **zwei Instanzen auf einem Laptop** (`--tcp-port 50001/50002`) – zeigt `ShareAddress`.
-9. Optional: `ctest` live – 3 Testprogramme grün.
+1. **Laptop 1**: `--name Anna --tcp-port 50001` starten. Oben „Meine IP“ und Ports zeigen.
+2. **Laptop 1**, zweite Instanz: `--name Ben --tcp-port 50002`.
+   → Nach höchstens 3 s sehen sich beide links in der Peer-Liste (**grüner Punkt**), ohne IP einzutippen.
+3. **Laptop 2**: `--name Cem --tcp-port 50001` → erscheint bei Anna und Ben, beide erscheinen bei Cem.
+   Hinweis: TCP-Port muss nur **pro Rechner** verschieden sein.
+4. **Profil**: Bei Anna *Profil …* → Status „In der Bibliothek“, Geschlecht wählen → *Save*.
+   → Bei Ben und Cem ändert sich der Eintrag sofort (announce wird direkt nach dem Speichern gesendet).
+5. **An alle**: Cem schreibt „Hallo zusammen“ an *An alle (Broadcast)* → bei allen **grün**, beim Absender
+   nur **einmal** (eigener Broadcast wird über die `senderId` gefiltert).
+6. **Direktnachricht**: Ben klickt auf Anna, schreibt „Mensa?“ → **orange**, Status *wird gesendet* →
+   *zugestellt*. Anna antwortet direkt.
+7. **Fehlerfall 1 – sauber beenden**: Cem schließt die App → bei Anna und Ben sofort **offline** (`bye`).
+8. **Fehlerfall 2 – nicht zugestellt**: Laptop 2 aus dem Hotspot nehmen (oder App hart beenden), Ben schickt
+   Cem eine DM → nach 5 s **„nicht zugestellt“**, App läuft weiter. Ohne `bye` wird Cem nach 10 s offline.
+9. Optional: `ctest` live – 4 Testprogramme grün.
 
-**Plan B** (Netz geht nicht): Demo mit zwei Instanzen auf einem Laptop (Testplan Abschnitt 1).
+**Plan B** (Netz geht nicht): Demo mit drei Instanzen auf einem Laptop
+(`--tcp-port 50001/50002/50003`, Testplan Abschnitt 1).
 
-## 5. Wie wir KI genutzt haben
+## 6. Wie wir KI genutzt haben
 
 - KI-Assistent (Claude) als **Tutor und Pair-Programmer**: Architekturvorschlag, Code-Gerüst,
-  Erklärungen, Testplan
-- Vorgehen in Phasen: Plan → Build-Setup → Code → Tests → Präsentation. Nach jeder Phase haben wir
-  geprüft und Entscheidungen selbst getroffen (z. B. **QML statt Widgets**, Deutsch als Teamsprache)
-- **Alles selbst gebaut, getestet und Zeile für Zeile durchgesprochen**. Die Erklärungen stehen in
-  `docs/code-explained.md`
+  Erklärungen, Testplan, Dokumentation
+- Vorgehen in Phasen: Plan → Code → Tests → Doku. Nach jeder Phase haben wir geprüft und selbst
+  entschieden (z. B. **QML statt Widgets**, Deutsch als Teamsprache)
+- **Alles selbst gebaut, getestet und durchgesprochen**. Erklärungen in `docs/code-explained.md`
 - Grenzen: KI kann Netzwerkprobleme vor Ort (Firewall, Uni-WLAN) nicht sehen. Die haben wir selbst
   getestet und gelöst
-- Unsere Erfahrung:
-  - **Gut:** Erklärungen zu C++-Eigenheiten (Zeiger, `deleteLater`, `std::optional`) und zu TCP-Framing
-    haben uns schneller weitergebracht als reines Suchen in Foren.
-  - **Korrigiert:** Der erste Vorschlag nutzte Qt Widgets. Weil der Kurs QML nutzt, haben wir auf QML
-    umgestellt.
-  - **Korrigiert:** Der Compiler-Schalter `-Wpedantic` erzeugte nur Warnungen aus Qts eigenen Makros und
-    wurde entfernt.
-  - **Korrigiert:** Beim ersten Test auf zwei Fenstern kam bei jedem Broadcast „Unable to send a message“.
-    Die KI hatte das zuerst auf die macOS-Berechtigung „Lokales Netzwerk“ geschoben – das war falsch.
-    Ein kleines Testprogramm zeigte die echte Ursache: macOS lehnt `255.255.255.255` zeitweise ab
-    („No route to host“), die Netz-Broadcast-Adresse (`10.1.255.255`) klappt immer. Jetzt senden wir an
-    die Broadcast-Adresse jeder Netzwerkkarte.
+- Erfahrungen:
+  - **Korrigiert:** Der erste Vorschlag nutzte Qt Widgets. Weil der Kurs QML nutzt, haben wir umgestellt.
+  - **Korrigiert:** Broadcasts an `255.255.255.255` scheiterten unter macOS zeitweise („No route to host“).
+    Die erste KI-Erklärung (fehlende Berechtigung) war falsch; ein kleines Testprogramm zeigte die echte
+    Ursache. Jetzt senden wir an die Broadcast-Adresse jeder Netzwerkkarte.
   - **Gelernt:** Ein grüner Test heißt nicht automatisch, dass er gelaufen ist (SKIP lesen!), und eine
     plausible Erklärung ist erst richtig, wenn man sie gemessen hat.
 
-## 6. Offene Fragen an den Betreuer
+## 7. Offene Fragen an den Betreuer
 
-- Dürfen wir für die Abgabe/Demo einen Handy-Hotspot nutzen, oder muss es im Uni-Netz laufen?
-- Soll die Peer-Erkennung automatisch per Broadcast erfolgen (Profil), oder reicht IP:Port manuell?
+- Dürfen wir für Abgabe/Demo einen Handy-Hotspot nutzen, oder muss es im Uni-Netz laufen?
 - Wie soll der lokale Verlauf gespeichert werden – JSON-Datei, SQLite (Qt SQL) oder egal?
-- Gibt es Vorgaben zur Bildgröße beim Bild-Broadcast?
-- Doppelte Verbindung, wenn A und B sich gleichzeitig verbinden – reicht das für jetzt?
+- Gibt es Vorgaben zur Bildgröße beim Bildversand?
+- Reicht „nicht zugestellt“ nach 5 s, oder sollen DMs automatisch erneut gesendet werden?
 
-## 7. Nächste Schritte
+## 8. Nächste Schritte
 
-1. **Profil**: Typ `profile` per UDP alle 5 s → automatische Liste der Online-Peers,
-   Verbinden per Klick statt IP eintippen
-2. **Bilder**: Typ `image` über TCP (Längenpräfix ist schon binärfähig)
-3. **Verlauf**: `HistoryStore` speichert Nachrichten lokal (`QStandardPaths::AppDataLocation`)
-4. GitHub Actions: automatisch bauen + testen auf Windows, macOS, Linux
+1. **Bilder**: neuer Typ `image` über TCP (Längenpräfix ist schon binärfähig, bis 16 MiB)
+2. **Verlauf**: `HistoryStore` speichert Nachrichten lokal (`QStandardPaths::AppDataLocation`)
+   und füllt `ChatLogModel` beim Start
+3. GitHub Actions: automatisch bauen + testen auf Windows, macOS, Linux
 
 ---
 
-## 8. Mögliche Betreuerfragen
+## 9. Mögliche Betreuerfragen
 
-**1. Woher weiß der Empfänger bei TCP, wo eine Nachricht endet?**
-TCP ist ein Bytestrom ohne Nachrichtengrenzen. Wir schreiben vor jede Nachricht ihre Länge als 4-Byte-Zahl
+**1. Wie finden sich die Peers, ohne dass man eine IP eintippt?**
+Jede Instanz sendet alle 3 s ein `announce` per UDP-Broadcast mit Name, Status, Geschlecht und TCP-Port.
+Die IP steht nicht im Paket: Der Empfänger nimmt die Absenderadresse des Datagramms. `PeerModel` speichert
+den Peer unter seiner `senderId`. Ein QTimer prüft jede Sekunde: 10 s ohne `announce` → offline.
+Bei `bye` sofort offline.
+
+**2. Woher weiß der Sender, dass eine Direktnachricht angekommen ist?**
+Jede `dm` hat eine eigene `messageId`. Der Empfänger antwortet sofort über dieselbe TCP-Verbindung mit
+einem `ack`, das diese `messageId` enthält. Der Sender startet beim Senden einen 5-s-Timer
+(`QTimer::singleShot`). Kommt das `ack` vorher → *zugestellt*, sonst *nicht zugestellt*. Bricht die
+Verbindung ab, werden alle offenen DMs dieser Verbindung sofort als *nicht zugestellt* markiert.
+
+**3. Woher weiß der Empfänger bei TCP, wo eine Nachricht endet?**
+TCP ist ein Bytestrom ohne Nachrichtengrenzen. Vor jeder Nachricht steht ihre Länge als 4-Byte-Zahl
 (Big Endian). Der Empfänger puffert, bis Header und N Bytes da sind, und verarbeitet in einer Schleife,
-weil ein Paket mehrere Nachrichten enthalten kann. Längen über 16 MiB gelten als ungültig → Verbindung trennen.
-Getestet in `tst_framecodec` (Byte-für-Byte und zusammengeklebt).
+weil ein `readyRead` mehrere Nachrichten enthalten kann. Längen über 16 MiB → Verbindung trennen.
+Getestet in `tst_framecodec` (Byte für Byte und zusammengeklebt).
 
-**2. Warum empfangt ihr eure eigenen Broadcasts nicht doppelt, und warum nutzt ihr dafür nicht die IP?**
-Ein Broadcast geht an alle, auch an den Sender. Zwei Instanzen auf einem PC haben dieselbe IP. Deshalb bekommt
-jede Instanz beim Start eine zufällige `QUuid`, die in jeder Nachricht als `senderId` steht. Ist sie gleich
-der eigenen, wird die Nachricht verworfen.
+**4. Warum empfangt ihr eure eigenen Broadcasts nicht, und warum nicht über die IP?**
+Ein Broadcast kommt auch beim Sender an. Zwei Instanzen auf einem PC haben dieselbe IP. Deshalb bekommt
+jede Instanz beim Start eine zufällige `QUuid` als `senderId`. Ist sie gleich der eigenen → verwerfen.
 
-**3. Wie können zwei Instanzen auf einem PC denselben UDP-Port nutzen, aber nicht denselben TCP-Port?**
-Beim UDP-`bind` setzen wir `ShareAddress | ReuseAddressHint` (SO_REUSEADDR). Dann dürfen mehrere Sockets
-denselben Port binden, und Broadcasts gehen an alle. Ein TCP-Server-Port muss eindeutig sein, damit das
-Betriebssystem neue Verbindungen einem Programm zuordnen kann. Deshalb `--tcp-port` bzw. automatischer
-Ausweich-Port.
+**5. Wozu braucht ihr die `messageId` bei UDP?**
+Wir senden über **jede** Netzwerkkarte. Wer mit zwei Karten im selben Netz hängt (z. B. LAN + WLAN),
+bekäme dieselbe Nachricht doppelt. `UdpService` merkt sich die letzten 500 `messageId`s und verwirft
+Wiederholungen. Bei TCP bezieht sich das `ack` auf die `messageId`.
 
-**4. Warum friert die Oberfläche nicht ein, obwohl ihr keine Threads benutzt?**
-Alle Qt-Netzwerkaufrufe sind asynchron: `connectToHost` und `write` kehren sofort zurück, Ergebnisse kommen
-als Signale (`connected`, `readyRead`, `errorOccurred`) über die Ereignisschleife. Wir benutzen kein
-`waitFor…`. Selbst der Verbindungs-Timeout ist ein `QTimer`, kein Warten.
+**6. Wie können zwei Instanzen auf einem PC denselben UDP-Port nutzen, aber nicht denselben TCP-Port?**
+Beim UDP-`bind` setzen wir `ShareAddress | ReuseAddressHint`, dann bekommen alle Sockets den Broadcast.
+Ein TCP-Server-Port muss eindeutig sein, damit das Betriebssystem neue Verbindungen einem Programm
+zuordnen kann. Deshalb `--tcp-port`; ist er belegt, wählt die App automatisch einen freien und meldet ihn
+im `announce`.
 
-**5. Was passiert, wenn jemand Müll an euren Port schickt oder die Verbindung abbricht?**
-`Message::fromJson` prüft Version, Typ, UUID, Zeitstempel und payload und liefert sonst `std::nullopt` →
-Paket wird ignoriert. Ein kaputter TCP-Header (zu groß) trennt die Verbindung. Text wird in QML als `PlainText`
-angezeigt (kein HTML-Einschleusen). Abbrüche melden `disconnected`/`errorOccurred` → Peer verschwindet aus
-der Liste, `deleteLater` räumt auf.
+**7. Warum friert die Oberfläche nicht ein, obwohl ihr keine Threads benutzt?**
+Alle Qt-Netzwerkaufrufe sind asynchron: `connectToHost` und `write` kehren sofort zurück, Ergebnisse
+kommen als Signale (`connected`, `readyRead`, `errorOccurred`) über die Ereignisschleife. Kein `waitFor…`.
+Auch Timeouts sind `QTimer`s.
+
+**8. Was passiert bei Müll im Netz oder einem Verbindungsabbruch?**
+`Message::fromJson` prüft Version, Typ, UUIDs, Zeitstempel und payload und liefert sonst `std::nullopt`
+→ Paket wird ignoriert. Unbekannte Typen werden ignoriert, `gender` wird auf `male`/`female`/`other`
+normalisiert. Ein zu großer TCP-Header trennt die Verbindung. Text wird in QML als `PlainText` angezeigt
+(kein HTML-Einschleusen). Abbrüche melden `closed()` genau einmal, `deleteLater` räumt auf.
 
 **Bonus: Warum QML und nicht Qt Widgets?** / **Warum CMake?**
-QML trennt Darstellung (deklarativ) klar von Logik (C++). Die C++-Klassen sind über `QML_ELEMENT`
-typsicher eingebunden. CMake ist seit Qt 6 Qts Standard-Build-System und läuft auf allen drei
-Betriebssystemen, in jeder IDE und in CI. Ein `.vcxproj` gibt es nur unter Windows/Visual Studio.
+QML trennt Darstellung (deklarativ) klar von Logik (C++); die C++-Klassen sind über `QML_ELEMENT`
+eingebunden. CMake ist seit Qt 6 Qts Standard-Build-System und läuft auf allen drei Betriebssystemen,
+in jeder IDE und in CI.
