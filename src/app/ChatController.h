@@ -64,6 +64,9 @@ public:
     // Rückgabe bool: QML leert das Eingabefeld nur, wenn wirklich gesendet wurde.
     Q_INVOKABLE bool sendBroadcast(const QString& text);
     Q_INVOKABLE bool sendDirect(const QString& peerId, const QString& text);
+    // QML meldet, welcher Peer gerade ausgewählt ist ("" = An alle). Dessen
+    // ungelesene dm gelten als gelesen, neue dm von ihm erhöhen das Badge nicht.
+    Q_INVOKABLE void setActivePeer(const QString& peerId);
 
 signals:
     void profileChanged();
@@ -86,6 +89,7 @@ private:
     void logSystem(const QString& text);
 
     QUuid m_ownId;  // unsere Peer-ID, pro Programmstart neu
+    QUuid m_activePeer;  // gerade ausgewählter Peer; leer = An alle
     quint16 m_requestedUdpPort;
     quint16 m_requestedTcpPort;
     ProfileStore m_profile;

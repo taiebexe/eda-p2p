@@ -32,6 +32,7 @@ public:
         quint16 tcpPort = 0;
         qint64 lastSeenMs = 0;  // Zeitpunkt des letzten announce (m_clock)
         bool online = false;
+        int unread = 0;  // empfangene dm, die noch niemand angeschaut hat (Badge in der Liste)
     };
 
     enum Role {
@@ -42,6 +43,7 @@ public:
         TcpPortRole,
         OnlineRole,
         GenderRole,
+        UnreadRole,
     };
 
     // timeoutMs einstellbar, damit der Test nicht 10 s warten muss.
@@ -58,6 +60,12 @@ public:
     void setOffline(const QUuid& id);
     // Kopie des Peers; unbekannt -> Peer mit leerer id.
     Peer peer(const QUuid& id) const;
+
+    // Ungelesene Direktnachrichten: +1 pro empfangener dm, 0 sobald der Peer
+    // angeklickt wird. Unbekannte Peers (noch kein announce) werden ignoriert –
+    // ohne Zeile in der Liste gäbe es keinen Ort für das Badge.
+    void addUnread(const QUuid& id);
+    void clearUnread(const QUuid& id);
 
     // Wird vom Timer aufgerufen; öffentlich, damit der Test es direkt aufrufen kann.
     void checkTimeouts();
