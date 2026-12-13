@@ -10,6 +10,7 @@
 | Name nur per `--name` | **Profil**: Name, Status, Geschlecht (male/female/other), gespeichert mit `QSettings` |
 | Peer verschwindet nur bei Verbindungsabbruch | Peer-Liste mit **online/offline** (10 s ohne `announce` oder sofort bei `bye`) |
 | Direktnachricht ohne Rückmeldung | **Empfangsbestätigung** (`ack`): *wird gesendet* → *zugestellt* / *nicht zugestellt* (5 s) |
+| Neue Direktnachrichten leicht zu übersehen | **Badge** mit der Anzahl ungelesener Direktnachrichten neben dem Peer |
 | Protokoll v1 | **Protokoll v2**: `messageId` in jeder Nachricht, Duplikaterkennung |
 | 3 Testprogramme | 4 Testprogramme (neu: `tst_peermodel`) |
 
@@ -26,7 +27,8 @@
 - Drei Schichten: **QML** (Anzeige) → **ChatController** (Brücke) → **UdpService / TcpService** (Netzwerk)
 - Grundregel: Netzwerk kennt die Oberfläche nicht, die Oberfläche fasst keinen Socket an –
   alles über **Signale/Slots**, kein Blockieren, keine eigenen Threads
-- Neu in `src/app`: **PeerModel** (Peer-Liste mit Offline-Timer) und **ProfileStore** (Profil speichern)
+- Neu in `src/app`: **PeerModel** (Peer-Liste mit Offline-Timer und Zähler für ungelesene DMs) und
+  **ProfileStore** (Profil speichern)
 
 ## 4. Protokoll v2 (1 Folie)
 
@@ -52,8 +54,9 @@ Vorbereitung: zwei Laptops im **Handy-Hotspot**, App vorher einmal gestartet
    → Bei Ben und Cem ändert sich der Eintrag sofort (announce wird direkt nach dem Speichern gesendet).
 5. **An alle**: Cem schreibt „Hallo zusammen“ an *An alle (Broadcast)* → bei allen **grün**, beim Absender
    nur **einmal** (eigener Broadcast wird über die `senderId` gefiltert).
-6. **Direktnachricht**: Ben klickt auf Anna, schreibt „Mensa?“ → **orange**, Status *wird gesendet* →
-   *zugestellt*. Anna antwortet direkt.
+6. **Direktnachricht + Badge**: Anna hat *An alle* gewählt. Ben klickt auf Anna, schreibt „Mensa?“ und
+   „Um 12?“ → **orange**, Status *wird gesendet* → *zugestellt*. Bei Anna erscheint neben Ben ein
+   **Badge „2“**. Anna klickt auf Ben → Badge verschwindet, Anna antwortet direkt.
 7. **Neustart – Profil bleibt erhalten**: Anna schließt die App → bei Ben und Cem sofort **offline** (`bye`).
    Anna startet neu, **mit demselben** `--tcp-port 50001` → Name, Status und Geschlecht sind noch da
    (`QSettings`), und nach höchstens 3 s ist Anna bei den anderen wieder **online**.
@@ -144,6 +147,13 @@ Auch Timeouts sind `QTimer`s.
 → Paket wird ignoriert. Unbekannte Typen werden ignoriert, `gender` wird auf `male`/`female`/`other`
 normalisiert. Ein zu großer TCP-Header trennt die Verbindung. Text wird in QML als `PlainText` angezeigt
 (kein HTML-Einschleusen). Abbrüche melden `closed()` genau einmal, `deleteLater` räumt auf.
+
+**9. Wie funktioniert das Badge für ungelesene Nachrichten?**
+`PeerModel` hat pro Peer einen Zähler `unread`, den QML über die Rolle `unread` liest. Kommt eine `dm`,
+erhöht `ChatController` den Zähler des Absenders – außer der Absender ist gerade ausgewählt. Beim Klick
+auf einen Peer ruft QML `setActivePeer()` auf, das den Zähler auf 0 setzt. Das `announce` alle 3 s ändert
+den Zähler nicht. Das Protokoll bleibt unverändert: Das Badge ist reiner Zustand der Oberfläche.
+Getestet in `tst_peermodel` (zählen, zurücksetzen, unbekannter Absender).
 
 **Bonus: Warum QML und nicht Qt Widgets?** / **Warum CMake?**
 QML trennt Darstellung (deklarativ) klar von Logik (C++); die C++-Klassen sind über `QML_ELEMENT`

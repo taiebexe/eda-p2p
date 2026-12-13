@@ -31,6 +31,9 @@ Windows Registry-Schlüssel `HKCU\Software\TH Koeln\EDA P2P` löschen.
 | 1.11 | Direkt nach 1.10 (A noch grün oder schon grau) in B eine DM an A | Nach spätestens 5 s **„nicht zugestellt“** (rot). B bleibt bedienbar, kein Absturz. | |
 | 1.12 | Zweite Instanz **ohne** `--tcp-port` starten, während eine mit Standardport läuft | „Ausweich-Port gewählt“; oben steht der neue Port; die anderen erreichen sie trotzdem per DM (Port kommt aus dem announce) | |
 | 1.13 | Umlaute/Emoji senden („Grüße 🚀“), an alle und direkt | Kommen unverändert an | |
+| 1.14 | In A links *An alle (Broadcast)* wählen. B schickt A zwei Direktnachrichten | In A steht neben Ben ein **oranges Badge „2“**. Die Nachrichten stehen trotzdem im Verlauf. | |
+| 1.15 | In A auf Ben klicken | Das Badge verschwindet. Weitere DMs von Ben, solange Ben gewählt ist, erzeugen **kein** Badge. | |
+| 1.16 | In A wieder *An alle* wählen, C schickt A eine DM, dann ein paar Sekunden warten | Badge „1“ neben C bleibt stehen (das announce alle 3 s setzt es nicht zurück) | |
 
 ## 2. Drei Instanzen auf zwei PCs
 
