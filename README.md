@@ -8,6 +8,7 @@ im lokalen Netz. Projekt im Modul EDA, TH Köln, WS 2026/27.
 - Öffentliches **Profil** (Name + Status + Auswahl male/female/other), gespeichert mit QSettings
 - Textnachrichten an alle per **UDP-Broadcast**, Duplikate per `messageId` erkannt
 - **Direktnachrichten per TCP** mit Empfangsbestätigung (`ack`), sonst „nicht zugestellt“
+- **Badge für ungelesene Direktnachrichten** in der Peer-Liste (zurückgesetzt beim Anklicken)
 - Mehrere Instanzen auf einem PC möglich (verschiedene `--tcp-port`)
 - Unit-Tests (Qt Test) für Nachrichtenformat, Framing, Netzwerk und Peer-Liste
 
@@ -148,6 +149,8 @@ Nach spätestens 3 s steht jeder bei den anderen links in der Peer-Liste (grüne
 2. **An alle:** links *An alle (Broadcast)* wählen → Text → *Senden* (oder Enter). Erscheint **grün**.
 3. **Direktnachricht:** links auf einen Peer klicken → Text → *Senden*. Erscheint **orange** mit
    Status *wird gesendet* → *zugestellt* bzw. **nicht zugestellt** (kein Ack in 5 s).
+4. **Ungelesen:** Schreibt dir jemand direkt, während ein anderer Eintrag gewählt ist, erscheint
+   neben seinem Namen ein **oranges Badge** mit der Anzahl. Klick auf den Peer setzt es auf 0.
 
 ## Projektstruktur
 
