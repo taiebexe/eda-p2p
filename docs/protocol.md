@@ -23,7 +23,7 @@ Unbekannte Typen werden vom Empfänger ignoriert.
 
 | Typ | Weg | Wann | `payload` |
 |---|---|---|---|
-| `announce` | UDP-Broadcast | alle **3 s** und sofort nach Profiländerung | `{name, status, tcpPort}` |
+| `announce` | UDP-Broadcast | alle **3 s** und sofort nach Profiländerung | `{name, status, gender, tcpPort}` |
 | `text` | UDP-Broadcast | Chatnachricht an alle | `{text}` |
 | `bye` | UDP-Broadcast | beim sauberen Beenden | `{}` |
 | `hello` | TCP | sofort nach Verbindungsaufbau, von beiden Seiten | `{name}` |
@@ -32,6 +32,20 @@ Unbekannte Typen werden vom Empfänger ignoriert.
 
 Die IP-Adresse eines Peers steht nicht im Paket: Der Empfänger nimmt die Absenderadresse
 des UDP-Datagramms, den Port aus `tcpPort`.
+
+### Profilfelder im `announce`
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | String | Anzeigename aus dem Profil |
+| `status` | String | kurzer Status, höchstens **80 Zeichen** (wird beim Speichern gekürzt) |
+| `gender` | String | genau einer der Werte `male`, `female`, `other` |
+| `tcpPort` | Zahl | Port für Direktnachrichten (1–65535). Ohne gültigen Port wird das `announce` verworfen. |
+
+`gender` wurde nachträglich ergänzt, ohne die Version zu erhöhen: Der Empfänger macht aus
+jedem anderen Wert und aus einem **fehlenden** Feld `other` (`Gender::normalize` in
+`src/core/Message.h`). So bleiben ältere Programme ohne das Feld kompatibel, und fremder Text
+landet nie in der Peer-Liste.
 
 ## TCP-Framing
 
@@ -64,7 +78,7 @@ Die Umschlagfelder sind bei allen Typen gleich, darum hier nur einmal ausgeschri
 ```json
 {"v":2,"type":"announce","senderId":"6f1c2a9e-1b2c-4d3e-9f00-112233445566","senderName":"Anna",
  "messageId":"0b7d9c1e-5a4f-4e2b-8c3d-aabbccddeeff","timestamp":"2026-12-15T09:15:00.000Z",
- "payload":{"name":"Anna","status":"In der Bibliothek","tcpPort":50001}}
+ "payload":{"name":"Anna","status":"In der Bibliothek","gender":"female","tcpPort":50001}}
 ```
 
 | Typ | `payload` |
