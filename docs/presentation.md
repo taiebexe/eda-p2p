@@ -54,10 +54,14 @@ Vorbereitung: zwei Laptops im **Handy-Hotspot**, App vorher einmal gestartet
    nur **einmal** (eigener Broadcast wird über die `senderId` gefiltert).
 6. **Direktnachricht**: Ben klickt auf Anna, schreibt „Mensa?“ → **orange**, Status *wird gesendet* →
    *zugestellt*. Anna antwortet direkt.
-7. **Fehlerfall 1 – sauber beenden**: Cem schließt die App → bei Anna und Ben sofort **offline** (`bye`).
-8. **Fehlerfall 2 – nicht zugestellt**: Laptop 2 aus dem Hotspot nehmen (oder App hart beenden), Ben schickt
+7. **Neustart – Profil bleibt erhalten**: Anna schließt die App → bei Ben und Cem sofort **offline** (`bye`).
+   Anna startet neu, **mit demselben** `--tcp-port 50001` → Name, Status und Geschlecht sind noch da
+   (`QSettings`), und nach höchstens 3 s ist Anna bei den anderen wieder **online**.
+   Achtung: Das Profil wird **pro TCP-Port** gespeichert. Mit einem anderen Port startet sie mit leerem Profil.
+8. **Fehlerfall 1 – sauber beenden**: Cem schließt die App → bei Anna und Ben sofort **offline** (`bye`).
+9. **Fehlerfall 2 – nicht zugestellt**: Laptop 2 aus dem Hotspot nehmen (oder App hart beenden), Ben schickt
    Cem eine DM → nach 5 s **„nicht zugestellt“**, App läuft weiter. Ohne `bye` wird Cem nach 10 s offline.
-9. Optional: `ctest` live – 4 Testprogramme grün.
+10. Optional: `ctest` live – 4 Testprogramme grün.
 
 **Plan B** (Netz geht nicht): Demo mit drei Instanzen auf einem Laptop
 (`--tcp-port 50001/50002/50003`, Testplan Abschnitt 1).
