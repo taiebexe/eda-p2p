@@ -53,6 +53,7 @@ ApplicationWindow {
     function selectTarget(peerId, name) {
         targetPeerId = peerId
         targetName = name
+        controller.setActivePeer(peerId)   // setzt das Badge dieses Peers auf 0
         messageInput.forceActiveFocus()
     }
 
@@ -161,6 +162,7 @@ ApplicationWindow {
                         required property int tcpPort
                         required property bool online
                         required property string gender
+                        required property int unread
 
                         width: ListView.view.width
                         highlighted: window.targetPeerId === peerId
@@ -204,6 +206,22 @@ ApplicationWindow {
                                             text: peerRow.gender
                                             textFormat: Text.PlainText
                                             font.pixelSize: 10
+                                        }
+                                    }
+                                    // Badge: Anzahl ungelesener Direktnachrichten (orange wie DMs).
+                                    Rectangle {
+                                        visible: peerRow.unread > 0
+                                        radius: height / 2
+                                        color: window.directColor
+                                        implicitHeight: unreadText.implicitHeight + 4
+                                        implicitWidth: Math.max(implicitHeight, unreadText.implicitWidth + 10)
+                                        Label {
+                                            id: unreadText
+                                            anchors.centerIn: parent
+                                            text: peerRow.unread > 99 ? "99+" : peerRow.unread
+                                            color: "white"
+                                            font.pixelSize: 11
+                                            font.bold: true
                                         }
                                     }
                                 }

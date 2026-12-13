@@ -30,6 +30,7 @@ QVariant PeerModel::data(const QModelIndex& index, int role) const
     case TcpPortRole: return peer.tcpPort;
     case OnlineRole:  return peer.online;
     case GenderRole:  return peer.gender;
+    case UnreadRole:  return peer.unread;
     default:          return {};
     }
 }
@@ -44,6 +45,7 @@ QHash<int, QByteArray> PeerModel::roleNames() const
         { TcpPortRole, "tcpPort" },
         { OnlineRole, "online" },
         { GenderRole, "gender" },
+        { UnreadRole, "unread" },
     };
 }
 
@@ -84,6 +86,24 @@ PeerModel::Peer PeerModel::peer(const QUuid& id) const
 {
     const int row = indexOf(id);
     return row >= 0 ? m_peers.at(row) : Peer{};
+}
+
+void PeerModel::addUnread(const QUuid& id)
+{
+    const int row = indexOf(id);
+    if (row >= 0) {
+        ++m_peers[row].unread;
+        notifyRow(row);
+    }
+}
+
+void PeerModel::clearUnread(const QUuid& id)
+{
+    const int row = indexOf(id);
+    if (row >= 0 && m_peers.at(row).unread != 0) {
+        m_peers[row].unread = 0;
+        notifyRow(row);
+    }
 }
 
 void PeerModel::checkTimeouts()

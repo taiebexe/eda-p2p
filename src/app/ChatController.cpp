@@ -152,6 +152,14 @@ bool ChatController::sendDirect(const QString& peerId, const QString& text)
     return true;
 }
 
+void ChatController::setActivePeer(const QString& peerId)
+{
+    // Ungültiger oder leerer Text -> null-UUID = An alle.
+    m_activePeer = QUuid::fromString(peerId);
+    if (!m_activePeer.isNull())
+        m_peers.clearUnread(m_activePeer);
+}
+
 void ChatController::sendAnnounce()
 {
     if (m_tcp->serverPort() != 0)
@@ -227,6 +235,10 @@ void ChatController::onTcpMessage(int connectionId, const Message& message)
     else if (message.type == MessageType::Dm) {
         m_chatLog.append({ message.timestamp, message.senderName, message.text(),
                           ChatLogModel::Channel::Direct, false });
+        // Badge nur, wenn der Absender gerade nicht ausgewählt ist – sonst
+        // sieht man die Nachricht ja schon.
+        if (message.senderId != m_activePeer)
+            m_peers.addUnread(message.senderId);
         // Jede dm wird bestätigt – über dieselbe Verbindung.
         m_tcp->send(connectionId, Message::makeAck(m_ownId, displayName(), message.messageId));
     }

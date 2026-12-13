@@ -14,12 +14,20 @@ private slots:
     void announceUpdatesExistingPeer();
     void peerGoesOfflineAfterTimeout();
     void byeMarksOfflineAndAnnounceRevives();
+    void unreadCountsUpAndClears();
+    void announceKeepsUnreadCount();
+    void unreadForUnknownPeerIsIgnored();
 };
 
 namespace {
 bool isOnline(const PeerModel& model, int row)
 {
     return model.data(model.index(row), PeerModel::OnlineRole).toBool();
+}
+
+int unread(const PeerModel& model, int row)
+{
+    return model.data(model.index(row), PeerModel::UnreadRole).toInt();
 }
 } // namespace
 
@@ -77,6 +85,48 @@ void TestPeerModel::byeMarksOfflineAndAnnounceRevives()
 
     model.upsert(id, QStringLiteral("Cem"), QString(), QStringLiteral("10.0.0.3"), 50003);
     QVERIFY(isOnline(model, 0));
+}
+
+void TestPeerModel::unreadCountsUpAndClears()
+{
+    PeerModel model;
+    const QUuid id = QUuid::createUuid();
+    model.upsert(id, QStringLiteral("Ben"), QString(), QStringLiteral("10.0.0.2"), 50002);
+    QCOMPARE(unread(model, 0), 0);  // neuer Peer: kein Badge
+
+    QSignalSpy changed(&model, &PeerModel::dataChanged);
+    model.addUnread(id);
+    model.addUnread(id);
+    model.addUnread(id);
+    QCOMPARE(unread(model, 0), 3);
+    QCOMPARE(changed.count(), 3);  // jede dm aktualisiert das Badge sofort
+
+    model.clearUnread(id);  // Peer angeklickt
+    QCOMPARE(unread(model, 0), 0);
+    QCOMPARE(changed.count(), 4);
+
+    model.clearUnread(id);  // schon 0: kein unnötiges Neuzeichnen
+    QCOMPARE(changed.count(), 4);
+}
+
+void TestPeerModel::announceKeepsUnreadCount()
+{
+    // announce kommt alle 3 s – es darf das Badge nicht zurücksetzen.
+    PeerModel model;
+    const QUuid id = QUuid::createUuid();
+    model.upsert(id, QStringLiteral("Ben"), QString(), QStringLiteral("10.0.0.2"), 50002);
+    model.addUnread(id);
+    model.addUnread(id);
+
+    model.upsert(id, QStringLiteral("Ben"), QStringLiteral("neu"), QStringLiteral("10.0.0.2"), 50002);
+    QCOMPARE(unread(model, 0), 2);
+}
+
+void TestPeerModel::unreadForUnknownPeerIsIgnored()
+{
+    PeerModel model;
+    model.addUnread(QUuid::createUuid());  // dm von jemandem ohne announce
+    QCOMPARE(model.rowCount(), 0);         // keine Zeile erfunden, kein Absturz
 }
 
 QTEST_GUILESS_MAIN(TestPeerModel)
