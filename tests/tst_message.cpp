@@ -76,12 +76,14 @@ void TestMessage::allTypesRoundTrip()
     const QString name = QStringLiteral("Ben");
 
     const auto announce = Message::fromJson(
-        Message::makeAnnounce(id, name, QStringLiteral("in der Mensa"), 50002).toJson());
+        Message::makeAnnounce(id, name, QStringLiteral("in der Mensa"), 50002, Gender::Female).toJson());
     QVERIFY(announce.has_value());
     QCOMPARE(announce->type, MessageType::Announce);
     QCOMPARE(announce->payload.value(QStringLiteral("name")).toString(), name);
     QCOMPARE(announce->payload.value(QStringLiteral("status")).toString(), QStringLiteral("in der Mensa"));
+    QCOMPARE(announce->payload.value(QStringLiteral("gender")).toString(), Gender::Female);
     QCOMPARE(announce->payload.value(QStringLiteral("tcpPort")).toInt(), 50002);
+    QCOMPARE(Gender::normalize(QStringLiteral("unbekannt")), Gender::Other);
 
     const auto hello = Message::fromJson(Message::makeHello(id, name).toJson());
     QVERIFY(hello.has_value());

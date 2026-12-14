@@ -161,7 +161,7 @@ packaging/            macOS Info.plist (Bundle-ID, Text für die Erlaubnis „Lo
 qml/Main.qml          Oberfläche
 src/main.cpp          Start: Kommandozeile, Controller, QML-Engine
 src/core/             Message (JSON-Format), FrameCodec (TCP-Framing) – ohne Netzwerk
-src/network/          UdpService, TcpService, PeerConnection – ohne GUI
+src/network/          UdpService, TcpService – ohne GUI
 src/app/              ChatController, ChatLogModel, PeerModel, ProfileStore – Brücke C++ ↔ QML
 tests/                Qt-Test-Programme
 docs/                 Dokumentation

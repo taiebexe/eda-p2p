@@ -1,29 +1,19 @@
-// Oberfläche: nur Darstellung und Weiterleitung an den ChatController.
-// Keine Netzwerklogik in QML – die liegt komplett in C++.
-//
-// Aufbau:  Kopfzeile (Profil, eigene Adresse)
-//          links: Peers (automatisch per announce)   rechts: Chatverlauf
-//          unten: EIN Eingabefeld – an alle oder an den links gewählten Peer
+pragma ComponentBehavior: Bound
+// Oberfläche: reine Darstellung + Weiterleitung an ChatController (keine Netzwerklogik).
 import QtQuick
 import QtQuick.Layouts
-// Material-Stil fest im Code gewählt ("compile-time style selection"):
-// sieht auf Windows, macOS und Linux gleich aus – wichtig für die Demo,
-// weil das Team auf verschiedenen Betriebssystemen arbeitet.
+// Fester Material-Stil, damit die App auf Windows, macOS und Linux gleich aussieht.
 import QtQuick.Controls.Material
 
 ApplicationWindow {
     id: window
 
-    // Wird in main.cpp über setInitialProperties gesetzt.
-    // "required" = QML bricht mit Fehler ab, falls es jemand vergisst.
     required property ChatController controller
 
-    // Gewähltes Ziel: leer = an alle (UDP), sonst senderId des Peers (TCP).
-    property string targetPeerId: ""
-    property string targetName: ""
-
-    // Auswahl im Profil-Dropdown; die Werte sind zugleich die Codes im Protokoll.
     readonly property var genderOptions: ["male", "female", "other"]
+    readonly property bool isDirect: controller.activePeerId !== ""
+    readonly property color broadcastColor: Material.color(Material.Teal)
+    readonly property color directColor: Material.color(Material.DeepOrange)
 
     width: 1000
     height: 680
@@ -32,28 +22,17 @@ ApplicationWindow {
     visible: true
     title: qsTr("EDA P2P – %1").arg(controller.displayName)
 
-    // Hell/Dunkel folgt dem Betriebssystem.
     Material.theme: Material.System
     Material.accent: Material.Teal
-    Material.primary: "#00695C"        // dunkles Petrol: weiße Schrift gut lesbar
+    Material.primary: "#00695C"
 
-    // Farben für die zwei Kanäle – überall gleich, damit man sie sofort erkennt.
-    readonly property color broadcastColor: Material.color(Material.Teal)
-    readonly property color directColor: Material.color(Material.DeepOrange)
-
-    // Eingabefeld nur leeren, wenn wirklich gesendet wurde.
     function send() {
-        const ok = targetPeerId === ""
-                 ? controller.sendBroadcast(messageInput.text)
-                 : controller.sendDirect(targetPeerId, messageInput.text)
-        if (ok)
+        if (controller.sendMessage(messageInput.text))
             messageInput.clear()
     }
 
-    function selectTarget(peerId, name) {
-        targetPeerId = peerId
-        targetName = name
-        controller.setActivePeer(peerId)   // setzt das Badge dieses Peers auf 0
+    function selectTarget(peerId) {
+        controller.setActivePeer(peerId)
         messageInput.forceActiveFocus()
     }
 
@@ -68,11 +47,7 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 12
 
-            Label {
-                text: qsTr("EDA P2P")
-                font.pixelSize: 20
-                font.bold: true
-            }
+            Label { text: qsTr("EDA P2P"); font.pixelSize: 20; font.bold: true }
             Item { Layout.fillWidth: true }
 
             Label {
@@ -83,20 +58,14 @@ ApplicationWindow {
                 elide: Text.ElideRight
                 Layout.maximumWidth: 260
             }
-            Button {
-                text: qsTr("Profil …")
-                flat: true
-                onClicked: profileDialog.open()
-            }
+            Button { text: qsTr("Profil …"); flat: true; onClicked: profileDialog.open() }
 
-            // Eigene Adresse: hilft bei der Fehlersuche (Firewall, falsches Netz).
             InfoChip { caption: qsTr("Meine IP"); value: window.controller.localAddresses }
-            InfoChip { caption: qsTr("TCP"); value: window.controller.tcpPort }
-            InfoChip { caption: qsTr("UDP"); value: window.controller.udpPort }
+            InfoChip { caption: qsTr("TCP");      value: window.controller.tcpPort }
+            InfoChip { caption: qsTr("UDP");      value: window.controller.udpPort }
         }
     }
 
-    // Kleine "Kachel" für Beschriftung + Wert in der Kopfzeile.
     component InfoChip: Rectangle {
         property string caption
         property var value
@@ -109,7 +78,7 @@ ApplicationWindow {
             anchors.centerIn: parent
             color: "white"
             text: "%1  <b>%2</b>".arg(parent.caption).arg(parent.value)
-            textFormat: Text.StyledText   // nur unsere eigenen Daten, kein Text aus dem Netz
+            textFormat: Text.StyledText  // nur eigene Daten, kein Netz-Text
         }
     }
 
@@ -117,7 +86,7 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        // --- Linke Spalte: Peers (per announce gefunden) ------------------
+        // --- Linke Spalte: automatisch gefundene Peers ---------------------
         Pane {
             Layout.fillHeight: true
             Layout.preferredWidth: 280
@@ -134,12 +103,11 @@ ApplicationWindow {
                     font.pixelSize: 15
                 }
 
-                // Zurück zum Broadcast.
                 ItemDelegate {
                     Layout.fillWidth: true
                     text: qsTr("An alle (Broadcast)")
-                    highlighted: window.targetPeerId === ""
-                    onClicked: window.selectTarget("", "")
+                    highlighted: !window.isDirect
+                    onClicked: window.selectTarget("")
                 }
 
                 MenuSeparator { Layout.fillWidth: true }
@@ -151,8 +119,6 @@ ApplicationWindow {
                     clip: true
                     model: window.controller.peers
 
-                    // Klick auf einen Peer = ihn als Empfänger auswählen.
-                    // Die required properties entsprechen roleNames() in PeerModel.cpp.
                     delegate: ItemDelegate {
                         id: peerRow
                         required property string peerId
@@ -165,32 +131,37 @@ ApplicationWindow {
                         required property int unread
 
                         width: ListView.view.width
-                        highlighted: window.targetPeerId === peerId
-                        onClicked: window.selectTarget(peerId, name)
+                        highlighted: window.controller.activePeerId === peerId
+                        onClicked: window.selectTarget(peerId)
 
                         contentItem: RowLayout {
                             spacing: 10
-                            // Online-Punkt: grün = meldet sich, grau = offline.
+
+                            // Online-Punkt (grün = aktiv, grau = offline).
                             Rectangle {
-                                width: 10
-                                height: 10
+                                implicitWidth: 10
+                                implicitHeight: 10
                                 radius: 5
                                 color: peerRow.online ? "#2E7D32" : "#9E9E9E"
                             }
+
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 0
+
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 6
+
                                     Label {
                                         Layout.fillWidth: true
                                         text: peerRow.name
-                                        textFormat: Text.PlainText   // Text aus dem Netz
+                                        textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                         opacity: peerRow.online ? 1 : 0.5
                                     }
-                                    // Kleine Kapsel mit der gewählten Angabe (male / female / other).
+
+                                    // Geschlecht-Kapsel (male / female / other).
                                     Rectangle {
                                         visible: peerRow.gender !== ""
                                         radius: 8
@@ -208,7 +179,8 @@ ApplicationWindow {
                                             font.pixelSize: 10
                                         }
                                     }
-                                    // Badge: Anzahl ungelesener Direktnachrichten (orange wie DMs).
+
+                                    // Badge: Anzahl ungelesener DMs.
                                     Rectangle {
                                         visible: peerRow.unread > 0
                                         radius: height / 2
@@ -225,6 +197,7 @@ ApplicationWindow {
                                         }
                                     }
                                 }
+
                                 Label {
                                     Layout.fillWidth: true
                                     text: peerRow.status !== "" ? peerRow.status
@@ -250,7 +223,7 @@ ApplicationWindow {
             }
         }
 
-        // --- Rechte Seite: Verlauf + Eingabe ---------------------------------
+        // --- Rechte Seite: Verlauf + Eingabe -------------------------------
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -266,12 +239,8 @@ ApplicationWindow {
                 bottomMargin: 12
                 model: window.controller.chatLog
                 ScrollBar.vertical: ScrollBar {}
-
-                // Neue Nachricht -> ans Ende scrollen.
                 onCountChanged: Qt.callLater(chatView.positionViewAtEnd)
 
-                // Ein Delegate pro Zeile. Die "required property"-Namen
-                // entsprechen den roleNames() aus ChatLogModel.cpp.
                 delegate: Item {
                     id: row
                     required property string time
@@ -279,22 +248,20 @@ ApplicationWindow {
                     required property string messageText
                     required property string channel
                     required property bool outgoing
-                    required property string delivery   // "", "wird gesendet", "zugestellt", "nicht zugestellt"
+                    required property string delivery
 
                     readonly property bool isSystem: channel === "System"
+                    readonly property bool isFailed: delivery === "nicht zugestellt"
                     readonly property color channelColor: channel === "Direkt" ? window.directColor
-                                                                              : window.broadcastColor
+                                                                               : window.broadcastColor
 
                     width: ListView.view.width
                     height: isSystem ? systemText.implicitHeight + 4 : bubble.height
 
-                    // Natürliche Textbreite messen (ohne Umbruch). implicitWidth des
-                    // Labels taugt nicht: Sobald es umbricht, meldet es die
-                    // umgebrochene Breite, und die Blase würde zu schmal.
+                    // Natürliche Textbreite vor Umbruch messen, damit Blasen nicht schrumpfen.
                     TextMetrics { id: bodyMetrics; font: body.font; text: row.messageText }
                     TextMetrics { id: metaMetrics; font: meta.font; text: meta.text }
 
-                    // Systemmeldungen: klein, grau, mittig – keine Sprechblase.
                     Label {
                         id: systemText
                         visible: row.isSystem
@@ -308,7 +275,7 @@ ApplicationWindow {
                         text: "%1 · %2".arg(row.time).arg(row.messageText)
                     }
 
-                    // Chatnachricht: eigene rechts, fremde links.
+                    // Eigene Blasen rechts, fremde links; grün = Broadcast, orange = Direkt.
                     Rectangle {
                         id: bubble
                         visible: !row.isSystem
@@ -321,10 +288,8 @@ ApplicationWindow {
                                         row.width * 0.7)
                         height: content.implicitHeight + 16
                         radius: 10
-                        // Leicht eingefärbt nach Kanal: grün = an alle, orange = direkt.
-                        color: Qt.rgba(row.channelColor.r, row.channelColor.g, row.channelColor.b,
-                                       row.outgoing ? 0.28 : 0.12)
-                        border.color: Qt.rgba(row.channelColor.r, row.channelColor.g, row.channelColor.b, 0.5)
+                        color: Qt.alpha(row.channelColor, row.outgoing ? 0.28 : 0.12)
+                        border.color: Qt.alpha(row.channelColor, 0.5)
 
                         ColumnLayout {
                             id: content
@@ -349,16 +314,15 @@ ApplicationWindow {
                             Label {
                                 visible: row.delivery !== ""
                                 font.pixelSize: 11
-                                font.bold: row.delivery === "nicht zugestellt"
-                                color: row.delivery === "nicht zugestellt" ? Material.color(Material.Red)
-                                                                          : row.channelColor
+                                font.bold: row.isFailed
+                                color: row.isFailed ? Material.color(Material.Red) : row.channelColor
                                 text: row.delivery
                             }
                             Label {
                                 id: body
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
-                                textFormat: Text.PlainText   // Text aus dem Netz nie als HTML interpretieren
+                                textFormat: Text.PlainText  // kein HTML aus dem Netz interpretieren
                                 font.pixelSize: 15
                                 text: row.messageText
                             }
@@ -367,7 +331,7 @@ ApplicationWindow {
                 }
             }
 
-            // --- Eingabe: EIN Feld, Ziel per Auswahlliste ---------------------
+            // --- Eingabe: Ziel wird links in der Peer-Liste gewählt --------
             Pane {
                 Layout.fillWidth: true
                 Material.elevation: 4
@@ -378,26 +342,25 @@ ApplicationWindow {
                     spacing: 8
 
                     Label {
-                        text: window.targetPeerId === "" ? qsTr("An alle:")
-                                                         : qsTr("An %1:").arg(window.targetName)
+                        text: window.isDirect ? qsTr("An %1:").arg(window.controller.activePeerName)
+                                              : qsTr("An alle:")
                         textFormat: Text.PlainText
                         font.bold: true
-                        color: window.targetPeerId === "" ? window.broadcastColor : window.directColor
+                        color: window.isDirect ? window.directColor : window.broadcastColor
                     }
                     TextField {
                         id: messageInput
                         Layout.fillWidth: true
                         selectByMouse: true
-                        placeholderText: window.targetPeerId === ""
-                                         ? qsTr("Nachricht an alle im LAN …")
-                                         : qsTr("Private Nachricht …")
-                        onAccepted: if (sendButton.enabled) window.send()   // Enter-Taste
+                        placeholderText: window.isDirect ? qsTr("Private Nachricht …")
+                                                         : qsTr("Nachricht an alle im LAN …")
+                        onAccepted: if (sendButton.enabled) window.send()
                     }
                     Button {
                         id: sendButton
                         text: qsTr("Senden")
                         highlighted: true
-                        Material.accent: window.targetPeerId !== "" ? Material.DeepOrange : Material.Teal
+                        Material.accent: window.isDirect ? Material.DeepOrange : Material.Teal
                         enabled: messageInput.text.trim().length > 0
                         onClicked: window.send()
                     }
@@ -414,13 +377,23 @@ ApplicationWindow {
         modal: true
         standardButtons: Dialog.Save | Dialog.Cancel
 
-        // Beim Öffnen die aktuellen Werte eintragen (Abbrechen verwirft Änderungen).
+        function updateSaveButton() {
+            const btn = standardButton(Dialog.Save)
+            if (btn)
+                btn.enabled = nameEdit.text.trim().length > 0
+        }
+
+        function submitIfValid() {
+            if (nameEdit.text.trim().length > 0)
+                accept()
+        }
+
         onAboutToShow: {
             nameEdit.text = window.controller.displayName
             statusEdit.text = window.controller.status
-            // Unbekannter Wert -> letzter Eintrag ("other").
-            const index = window.genderOptions.indexOf(window.controller.gender)
-            genderEdit.currentIndex = index >= 0 ? index : window.genderOptions.length - 1
+            const idx = window.genderOptions.indexOf(window.controller.gender)
+            genderEdit.currentIndex = idx >= 0 ? idx : window.genderOptions.length - 1
+            updateSaveButton()
         }
         onAccepted: window.controller.saveProfile(nameEdit.text, statusEdit.text,
                                                   genderEdit.currentText)
@@ -432,6 +405,8 @@ ApplicationWindow {
                 id: nameEdit
                 Layout.preferredWidth: 300
                 selectByMouse: true
+                onTextChanged: profileDialog.updateSaveButton()
+                onAccepted: profileDialog.submitIfValid()
             }
             Label { text: qsTr("Status (kurz)") }
             TextField {
@@ -440,6 +415,7 @@ ApplicationWindow {
                 maximumLength: 80
                 placeholderText: qsTr("z. B. In der Bibliothek")
                 selectByMouse: true
+                onAccepted: profileDialog.submitIfValid()
             }
             Label { text: qsTr("Geschlecht") }
             ComboBox {

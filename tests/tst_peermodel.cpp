@@ -52,11 +52,16 @@ void TestPeerModel::announceUpdatesExistingPeer()
     model.upsert(id, QStringLiteral("Anna"), QString(), QStringLiteral("10.0.0.1"), 50001);
 
     QSignalSpy changed(&model, &PeerModel::dataChanged);
-    model.upsert(id, QStringLiteral("Anna B."), QStringLiteral("in der Mensa"), QStringLiteral("10.0.0.1"), 50001);
+    model.upsert(id, QStringLiteral("Anna B."), QStringLiteral("in der Mensa"), QStringLiteral("10.0.0.1"), 50001, QStringLiteral("female"));
 
     QCOMPARE(model.rowCount(), 1);  // gleiche senderId -> keine neue Zeile
     QCOMPARE(model.data(model.index(0), PeerModel::NameRole).toString(), QStringLiteral("Anna B."));
     QCOMPARE(model.data(model.index(0), PeerModel::StatusRole).toString(), QStringLiteral("in der Mensa"));
+    QCOMPARE(model.data(model.index(0), PeerModel::GenderRole).toString(), QStringLiteral("female"));
+    QCOMPARE(changed.count(), 1);
+
+    // Unverändertes announce alle 3 s löst kein unnötiges Neuzeichnen aus.
+    model.upsert(id, QStringLiteral("Anna B."), QStringLiteral("in der Mensa"), QStringLiteral("10.0.0.1"), 50001, QStringLiteral("female"));
     QCOMPARE(changed.count(), 1);
 }
 

@@ -2,7 +2,6 @@
 // Prüft, dass UdpService und TcpService zusammen mit der Ereignisschleife
 // funktionieren. QSignalSpy::wait() lässt dabei die Ereignisschleife laufen –
 // im Test ist das in Ordnung, in der App nutzen wir nur Signale.
-#include "network/PeerConnection.h"
 #include "network/TcpService.h"
 #include "network/UdpService.h"
 
@@ -16,6 +15,7 @@ class TestNetwork : public QObject
 private slots:
     void tcpDeliversMessagesInBothDirections();
     void tcpReportsDisconnect();
+    void tcpAbortDisconnectsOnce();
     void tcpReportsRefusedConnection();
     void udpBroadcastReachesOthersButNotSelf();
     void udpIgnoresDuplicateDatagrams();
@@ -74,6 +74,23 @@ void TestNetwork::tcpReportsDisconnect()
     QCOMPARE(errors.count(), 0);
 }
 
+void TestNetwork::tcpAbortDisconnectsOnce()
+{
+    TcpService server;
+    TcpService client;
+    QVERIFY(server.listen(0));
+
+    QSignalSpy clientConnected(&client, &TcpService::peerConnected);
+    const int id = client.connectToPeer(QStringLiteral("127.0.0.1"), server.serverPort());
+    QVERIFY(clientConnected.wait(3000));
+
+    QSignalSpy clientDisconnected(&client, &TcpService::peerDisconnected);
+    client.disconnectPeer(id, true);
+    client.disconnectPeer(id, true);  // zweiter Aufruf muss ignoriert werden
+
+    QCOMPARE(clientDisconnected.count(), 1);
+}
+
 void TestNetwork::tcpReportsRefusedConnection()
 {
     // Einen freien Port finden und wieder schließen -> dort lauscht niemand.
@@ -90,7 +107,7 @@ void TestNetwork::tcpReportsRefusedConnection()
     QSignalSpy connected(&client, &TcpService::peerConnected);
     client.connectToPeer(QStringLiteral("127.0.0.1"), unusedPort);
 
-    QVERIFY(disconnected.wait(PeerConnection::ConnectTimeoutMs + 1000));
+    QVERIFY(disconnected.wait(TcpService::ConnectTimeoutMs + 1000));
     QVERIFY(errors.count() >= 1);
     QCOMPARE(connected.count(), 0);
 }

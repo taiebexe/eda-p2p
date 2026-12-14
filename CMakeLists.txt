@@ -8,7 +8,7 @@
 # zu kompilieren, und die Tests brauchen keine Grafik.
 
 cmake_minimum_required(VERSION 3.21)
-project(EdaP2P VERSION 0.1 LANGUAGES CXX)
+project(EdaP2P VERSION 0.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,7 +39,6 @@ qt_add_library(p2pcore STATIC
     src/core/Message.h          src/core/Message.cpp
     src/core/FrameCodec.h       src/core/FrameCodec.cpp
     src/network/UdpService.h    src/network/UdpService.cpp
-    src/network/PeerConnection.h src/network/PeerConnection.cpp
     src/network/TcpService.h    src/network/TcpService.cpp
 )
 # PUBLIC: Wer p2pcore linkt, bekommt automatisch den Include-Pfad und Qt::Network.

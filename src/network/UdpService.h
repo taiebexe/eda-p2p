@@ -2,7 +2,6 @@
 
 #include "core/Message.h"
 
-#include <QByteArray>
 #include <QHostAddress>
 #include <QList>
 #include <QObject>
@@ -12,35 +11,24 @@
 
 class QUdpSocket;
 
-// Broadcast-Chat über UDP: eine Nachricht geht an alle Rechner im Subnetz.
-//
-// UDP ist verbindungslos: Es gibt keine "Peers", nur einzelne Datagramme.
-// Ein Datagramm kommt ganz oder gar nicht an – deshalb braucht UDP (anders
-// als TCP) kein Framing. Dafür gibt es keine Zustellgarantie.
+// Verbindungsloser UDP-Broadcast über alle aktiven IPv4-Netzwerkkarten.
+// Filtert eigene Broadcasts (senderId) und Duplikate bei mehreren Karten (messageId).
 class UdpService : public QObject
 {
     Q_OBJECT
 
 public:
-    // Größte Nachricht, die wir per UDP senden. Theoretisch gehen ~64 KB,
-    // aber große Datagramme werden in IP-Fragmente zerlegt; geht ein Fragment
-    // verloren, ist das ganze Datagramm weg. Für Chattext reicht 8 KB locker.
+    // Begrenzt auf 8 KB, um IP-Fragmentierung (Paketverlust) zu vermeiden.
     static constexpr int MaxDatagramSize = 8 * 1024;
+    static constexpr int MaxRememberedIds = 500;
 
-    // ownId: unsere eigene Peer-ID, um eigene Broadcasts zu erkennen.
     explicit UdpService(const QUuid& ownId, QObject* parent = nullptr);
 
-    // Bindet den Port. false + errorOccurred bei Fehler.
     bool start(quint16 port);
-
-    // Sendet an die Broadcast-Adresse JEDER aktiven Netzwerkkarte
-    // (z. B. 192.168.0.255). true, wenn es über mindestens eine Karte klappt.
     bool sendBroadcast(const Message& message);
-
-    // Die Broadcast-Adressen aller aktiven IPv4-Netzwerkkarten, ohne Duplikate.
-    static QList<QHostAddress> broadcastAddresses();
-
     quint16 port() const { return m_port; }
+
+    static QList<QHostAddress> broadcastAddresses();
 
 signals:
     void messageReceived(const Message& message, const QHostAddress& from);
@@ -50,16 +38,11 @@ private slots:
     void onReadyRead();
 
 private:
-    QUdpSocket* m_socket;  // Kind-Objekt: Qt löscht es automatisch mit uns
-    // Wir senden über JEDE Netzwerkkarte – ein Empfänger mit zwei Karten im
-    // selben Netz bekommt eine Nachricht also mehrfach. Erkennung über die
-    // messageId: Die letzten MaxRemembered IDs merken wir uns.
-    // QSet für schnelles Nachschlagen, QQueue für "älteste zuerst vergessen".
     bool isDuplicate(const QUuid& messageId);
-    static constexpr int MaxRemembered = 500;
 
+    QUdpSocket* m_socket;
     QUuid m_ownId;
     quint16 m_port = 0;
-    QSet<QUuid> m_seenIds;
-    QQueue<QUuid> m_seenOrder;
+    QSet<QUuid> m_seenIds;      // schnelles Nachschlagen
+    QQueue<QUuid> m_seenOrder;  // älteste ID zuerst vergessen
 };

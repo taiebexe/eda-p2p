@@ -5,13 +5,7 @@
 #include <QList>
 #include <QtQml/qqmlregistration.h>
 
-// Der Chatverlauf als Listenmodell für die QML-ListView.
-//
-// Warum ein Modell statt z. B. einer QStringList? Bei einem Modell meldet
-// beginInsertRows()/endInsertRows() der View genau "eine Zeile ist neu" –
-// die ListView zeichnet nur diese eine Zeile neu, statt die ganze Liste.
-// Außerdem hat jede Zeile mehrere benannte Felder (Rollen), die QML direkt
-// als Eigenschaften im Delegate benutzen kann.
+// Chatverlauf als Listenmodell für die QML-ListView (inkl. DM-Zustellstatus).
 class ChatLogModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -20,9 +14,6 @@ class ChatLogModel : public QAbstractListModel
 
 public:
     enum class Channel { Broadcast, Direct, System };
-    Q_ENUM(Channel)
-
-    // Zustellstatus einer eigenen Direktnachricht (nur dort, sonst None).
     enum class Delivery { None, Pending, Delivered, Failed };
 
     struct Entry
@@ -31,11 +22,10 @@ public:
         QString senderName;
         QString text;
         Channel channel = Channel::System;
-        bool outgoing = false;  // von uns gesendet?
+        bool outgoing = false;
         Delivery delivery = Delivery::None;
     };
 
-    // Rollen = Spaltennamen, unter denen QML die Felder sieht.
     enum Role {
         TimeRole = Qt::UserRole + 1,
         SenderNameRole,
@@ -45,13 +35,13 @@ public:
         DeliveryRole,
     };
 
-    using QAbstractListModel::QAbstractListModel;  // Konstruktor erben
+    using QAbstractListModel::QAbstractListModel;
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    // Liefert die Zeilennummer, damit der Status später geändert werden kann.
+    // Gibt die neue Zeilennummer zurück, damit der Zustellstatus später aktualisierbar ist.
     int append(const Entry& entry);
     void setDelivery(int row, Delivery delivery);
 

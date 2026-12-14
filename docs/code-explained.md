@@ -17,7 +17,7 @@ dann die Brücke zu QML, zuletzt Start und Oberfläche.
 | **Parent-Child** | Qt-Speicherverwaltung: `new QUdpSocket(this)` → das Kind wird automatisch gelöscht, wenn der Parent stirbt. Deshalb steht nirgends `delete`. | alle QObjects |
 | `Q_OBJECT` + moc | Makro, für das Qts *Meta-Object-Compiler* zusätzlichen Code erzeugt (Signale, Properties, Reflexion). CMake ruft moc automatisch auf (AUTOMOC). | jede QObject-Klasse |
 | **Signal/Slot** | wie Listener/Observer: `connect(sender, &Sender::signal, receiver, &Receiver::slot)`. Der Sender kennt den Empfänger nicht. | überall |
-| Lambda `[this, id](...) { ... }` | wie Java-Lambda / Python-`lambda`. In `[...]` steht, was „eingefangen“ wird. | TcpService, PeerConnection |
+| Lambda `[this, id](...) { ... }` | wie Java-Lambda / Python-`lambda`. In `[...]` steht, was „eingefangen“ wird. | TcpService, ChatController |
 | Ereignisschleife | `app.exec()` läuft, bis das Fenster zu ist, und verteilt Ereignisse (Mausklick, „Daten am Socket“) an Slots. **Nie blockieren** (`waitFor…`, `sleep`), sonst friert die GUI ein. | main.cpp |
 
 ---
@@ -103,48 +103,31 @@ Broadcast-Chat: senden an alle, empfangen von allen.
 
 ---
 
-## 4. `src/network/PeerConnection.h` / `PeerConnection.cpp`
-
-Eine einzelne TCP-Verbindung, egal ob ein- oder ausgehend.
-
-- Übernimmt den `QTcpSocket` (`setParent(this)`) und verbindet `connected`, `readyRead`,
-  `errorOccurred`, `disconnected`.
-- `connectToHost()` startet den Aufbau und einen 5-s-`QTimer::singleShot` als Timeout.
-- `send()`: `FrameCodec::encode(message.toJson())` → `write()`.
-- `onReadyRead()`: `readAll()` → Codec → Schleife über `next()` → Signal pro Nachricht.
-- `onSocketError()`: `RemoteHostClosedError` ist normales Ende, keine Fehlermeldung.
-- `markClosed()`: sorgt dafür, dass `closed()` **genau einmal** kommt.
-
-**Was du hier verstehen musst**
-- Jede Verbindung braucht **ihren eigenen Puffer**. Deshalb eine Klasse pro Verbindung.
-- `connectToHost()` und `write()` **blockieren nicht**. Ergebnisse kommen als Signale. Das ersetzt
-  `waitForConnected()` und hält die GUI flüssig.
-- Ein gescheiterter Verbindungsaufbau sendet **kein** `disconnected()` (es gab ja nie eine Verbindung).
-  Deshalb wird der Zustand im Fehler-Slot geprüft.
-- Das Lambda im Timer hat `this` als Kontextobjekt: Wird die Verbindung vorher gelöscht, läuft es nicht mehr.
-
----
-
-## 5. `src/network/TcpService.h` / `TcpService.cpp`
+## 4. `src/network/TcpService.h` / `TcpService.cpp`
 
 Server und Client in einem – das „Peer“ in Peer-to-Peer.
 
 - `listen(port)`: `QTcpServer::listen(QHostAddress::Any, port)`. Port 0 = Betriebssystem wählt.
-- `onNewConnection()`: `while (hasPendingConnections())` → `nextPendingConnection()` → `PeerConnection`.
-- `connectToPeer()`: neuer `QTcpSocket` → `PeerConnection` → `connectToHost()`.
-- `addConnection()`: vergibt eine `int`-ID, reicht die Signale der Verbindung mit ID weiter.
-- Bei `closed`: aus der Tabelle entfernen, `peerDisconnected` senden, `deleteLater()`.
+- `onNewConnection()`: `while (hasPendingConnections())` → `registerSocket()` → `peerConnected(id)`.
+- `connectToPeer()`: neuer `QTcpSocket` → `registerSocket()` → `connectToHost()` + 5-s-`QTimer::singleShot` als Timeout.
+- Intern speichert `m_connections` zu jeder `int`-ID ein `Connection{QTcpSocket*, FrameCodec}` (jeder Socket hat seinen eigenen Framing-Puffer).
+- `send()`: `FrameCodec::encode(message.toJson())` → `write()` (blockiert nicht).
+- `onReadyRead(id)`: `readAll()` → Codec → Schleife über `next()` → Signal `messageReceived(id, msg)`. Bei kaputtem Header wird die Verbindung abgebrochen.
+- `onSocketError(id, error)`: `RemoteHostClosedError` ist normales Ende, keine Fehlermeldung. Bei fehlgeschlagenem Verbindungsaufbau kommt kein `disconnected()`, darum räumt der Fehler-Slot selbst auf.
+- `removeConnection(id)`: löscht die ID aus der Tabelle, kappt Signale, ruft `deleteLater()` auf und sendet `peerDisconnected(id)` **genau einmal**.
+- `disconnectPeer(id, abort)`: `abort = false` trennt sauber (`disconnectFromHost`), `abort = true` bricht eine tote Verbindung sofort ab (z. B. nach Ack-Timeout).
+- Destruktor kappt alle Socket-Signale, damit beim Beenden kein Signal in ein halb zerstörtes Objekt läuft.
 
 **Was du hier verstehen musst**
 - Jede Instanz ist **gleichzeitig Server und Client**. Es gibt keine feste Server-Rolle.
-- Nach außen nur **IDs statt Zeiger**: Niemand kann ein schon gelöschtes Objekt benutzen.
-- **`deleteLater()` statt `delete`**: Wir sind gerade in einem Signal genau dieses Objekts.
-  Gelöscht wird, sobald die Ereignisschleife wieder dran ist.
-- Lambdas „reichern“ Signale an (`[this, id]`), sodass der Controller `PeerConnection` gar nicht kennen muss.
+- Jede Verbindung braucht **ihren eigenen `FrameCodec`-Puffer** – deshalb speichert `m_connections` Socket + Codec paarweise.
+- Nach außen nur **IDs statt Zeiger**: Niemand kann ein schon gelöschtes Socket-Objekt benutzen.
+- `connectToHost()` und `write()` **blockieren nicht** – Ergebnisse kommen als Signale, der Timeout über `QTimer::singleShot` mit `this` als Kontextobjekt.
+- **`deleteLater()` statt `delete`**: Wir sind gerade in einem Signal genau dieses Sockets. Gelöscht wird erst im nächsten Durchlauf der Ereignisschleife.
 
 ---
 
-## 6. `src/app/ChatLogModel.h` / `ChatLogModel.cpp`
+## 5. `src/app/ChatLogModel.h` / `ChatLogModel.cpp`
 
 Der Chatverlauf als Listenmodell für QML.
 
@@ -165,14 +148,14 @@ Der Chatverlauf als Listenmodell für QML.
 
 ---
 
-## 7. `src/app/PeerModel.h` / `PeerModel.cpp`
+## 6. `src/app/PeerModel.h` / `PeerModel.cpp`
 
 Alle per `announce` gefundenen Peers, als Listenmodell für die Peer-Liste links.
 
-- Ein Eintrag (`Peer`): `id` (senderId), `name`, `status`, `address`, `tcpPort`, `lastSeenMs`, `online`.
-- `upsert()`: unbekannte ID → neue Zeile (`beginInsertRows`), bekannte → Felder aktualisieren
-  (`dataChanged`). In beiden Fällen `online = true` und `lastSeenMs` = jetzt.
+- Ein Eintrag (`Peer`): `id` (senderId), `name`, `status`, `gender`, `address`, `tcpPort`, `lastSeenMs`, `online`, `unread`.
+- `upsert()`: unbekannte ID → komplett gefüllte Zeile einfügen (`beginInsertRows`); bekannte → `lastSeenMs` aktualisieren und nur bei sichtbaren Änderungen `dataChanged` auslösen (sonst würde QML alle 3 s unnötig neu zeichnen).
 - `setOffline()`: für `bye`. `peer(id)`: Kopie für `sendDirect` (Adresse + Port).
+- `addUnread(id)` / `clearUnread(id)`: zählt ungelesene DMs hoch und setzt sie beim Anklicken auf 0 zurück; ein `announce` lässt `unread` unverändert.
 - **Ein** `QTimer` (1 s) ruft `checkTimeouts()`: Wer länger als 10 s nichts gesendet hat, wird offline.
 - Die Zeit misst ein `QElapsedTimer` (monoton), nicht die Uhrzeit.
 
@@ -187,13 +170,13 @@ Alle per `announce` gefundenen Peers, als Listenmodell für die Peer-Liste links
 
 ---
 
-## 8. `src/app/ProfileStore.h` / `ProfileStore.cpp`
+## 7. `src/app/ProfileStore.h` / `ProfileStore.cpp`
 
-Öffentliches Profil (Name + Status) – lesen beim Start, schreiben bei *Save*.
+Öffentliches Profil (Name, Status, Geschlecht) – lesen beim Start, schreiben bei *Save*.
 
 - Kein QObject, nur eine kleine Klasse um `QSettings`.
 - Konstruktor: `settings.value("name", defaultName)` – beim ersten Start gibt es noch nichts, dann gilt
-  der Standardname (`--name` bzw. Benutzername).
+  der Standardname (`--name` bzw. Benutzername). `gender` wird über `Gender::normalize()` abgesichert.
 - `save()`: Werte merken und in `QSettings` schreiben.
 
 **Was du hier verstehen musst**
@@ -204,37 +187,38 @@ Alle per `announce` gefundenen Peers, als Listenmodell für die Peer-Liste links
 
 ---
 
-## 9. `src/app/ChatController.h` / `ChatController.cpp`
+## 8. `src/app/ChatController.h` / `ChatController.cpp`
 
 Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
 
 - Erzeugt die eigene `QUuid`, besitzt `UdpService`, `TcpService`, `ChatLogModel`, `PeerModel`, `ProfileStore`.
-- `Q_PROPERTY`s: `displayName`, `status`, `udpPort`, `tcpPort`, `localAddresses`, `peers`, `chatLog`.
-- `Q_INVOKABLE`: `saveProfile`, `sendBroadcast`, `sendDirect(peerId, text)`.
+- `Q_PROPERTY`s: `displayName`, `status`, `gender`, `udpPort`, `tcpPort`, `activePeerId`, `activePeerName`, `localAddresses`, `peers`, `chatLog`.
+- `Q_INVOKABLE`: `saveProfile`, `setActivePeer(peerId)`, `sendMessage(text)`.
 - `start()`: Ports öffnen (TCP belegt → Port 0), sofort `announce`, dann alle 3 s per `QTimer`.
 - `saveProfile()`: speichern, `profileChanged`, **sofort** `announce`.
-- UDP empfangen: `announce` → `PeerModel::upsert` (IP aus dem Datagramm), `bye` → offline, `text` → Verlauf.
+- `setActivePeer()`: merkt sich das Ziel (`""` = Broadcast) und setzt das Ungelesen-Badge auf 0. Benennt sich der gewählte Peer per `announce` um, meldet der Controller `activePeerChanged`, sodass auch die Eingabezeile sofort den neuen Namen zeigt.
+- `sendMessage()`: ruft je nach aktivem Ziel `sendBroadcast()` (UDP) oder `sendDirect()` (TCP) auf.
 - `sendDirect()`: Verlaufseintrag „wird gesendet“ → offene Verbindung zum Peer wiederverwenden oder
-  neu aufbauen → senden bzw. in die **Outbox**, bis die Verbindung steht → 5-s-Timer starten.
+  neu aufbauen → senden bzw. in die **Outbox**, bis die Verbindung steht → 5-s-Timer starten. Läuft der Timer ab, wird die DM „nicht zugestellt“ und die tote Verbindung sofort abgebrochen (`abort = true`), damit die nächste DM frisch verbindet.
 - TCP verbunden: `hello` senden, Outbox leeren. `hello` empfangen: Verbindung dem Peer zuordnen.
-  `dm` empfangen: Verlauf + sofort `ack`. `ack` empfangen: „zugestellt“.
+  `dm` empfangen: Verlauf, ggf. `addUnread()` (wenn Absender nicht aktiv), sofort `ack`. `ack` empfangen: „zugestellt“.
 - TCP getrennt (auch: Aufbau gescheitert): alle offenen DMs dieser Verbindung → „nicht zugestellt“.
 - Destruktor: `bye` senden.
 
 **Was du hier verstehen musst**
 - Drei kleine Tabellen tragen den DM-Zustand: `m_connectionByPeer` (Peer → Verbindung),
   `m_outbox` (Verbindung → wartende DMs), `m_pending` (messageId → Zeile im Verlauf + Verbindung).
-- Der 5-s-Timer prüft nur `m_pending.contains(id)`: Kam das ack schon, ist der Eintrag weg und nichts passiert.
-  Ein Timer pro DM ist hier einfacher als einer für alle, und `this` als Kontext macht ihn sicher.
+- Der Controller ist die **einzige Quelle der Wahrheit** für das aktive Ziel – QML speichert keinen eigenen Kopie-Zustand mehr.
+- Der 5-s-Timer prüft nur `m_pending.find(id)`: Kam das ack schon, ist der Eintrag weg und nichts passiert.
 - Eine abgebrochene Verbindung ist **kein Sonderfall**, nur ein Signal: aufräumen, DMs als fehlgeschlagen
-  markieren. Die nächste DM baut eine neue Verbindung auf. Deshalb kann sie die App nicht abstürzen lassen.
+  markieren. Die nächste DM baut eine neue Verbindung auf.
 - QML sieht nur **Properties** (mit `NOTIFY`-Signal) und **`Q_INVOKABLE`**-Methoden. Die Services bleiben
   reine Transportschicht und kennen weder QML noch die Modelle.
-- Eigene Nachrichten trägt der Controller selbst in den Verlauf ein (das UDP-Echo wird ja gefiltert).
+- Eigene Broadcasts trägt der Controller selbst in den Verlauf ein (das UDP-Echo wird ja gefiltert).
 
 ---
 
-## 10. `src/main.cpp`
+## 9. `src/main.cpp`
 
 Startpunkt.
 
@@ -254,26 +238,26 @@ Startpunkt.
 
 ---
 
-## 11. `qml/Main.qml`
+## 10. `qml/Main.qml`
 
-Die Oberfläche – deklarativ, ohne Logik.
+Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0 `qmllint`-Warnungen).
 
 - `required property ChatController controller` – wird aus C++ gesetzt.
 - `import QtQuick.Controls.Material`: fester **Material-Stil**, damit die App auf Windows, macOS und Linux
   gleich aussieht. In `main.cpp` wird die kompakte Desktop-Variante `Dense` gewählt.
 - Aufbau: Kopfzeile (Profil, *Profil …*, Meine IP, TCP-/UDP-Port) · links *Peers im LAN* aus dem
-  `PeerModel` (Punkt grün/grau, Name, Status) · rechts der Verlauf · unten **ein** Eingabefeld.
-- Ziel: Klick auf einen Peer setzt `targetPeerId`, *An alle (Broadcast)* setzt sie auf `""`.
-  `send()` ruft je nach Ziel `sendBroadcast` oder `sendDirect(targetPeerId, …)`.
-- Profil-Dialog: `Dialog` mit zwei Feldern; `onAboutToShow` füllt die aktuellen Werte ein,
-  `onAccepted` ruft `saveProfile`. *Cancel* verwirft also Änderungen.
+  `PeerModel` (Punkt grün/grau, Name, `gender`-Kapsel, oranges Ungelesen-Badge, Status) · rechts der Verlauf · unten **ein** Eingabefeld.
+- Ziel: Klick auf einen Peer ruft `controller.setActivePeer(peerId)` auf, *An alle (Broadcast)* übergibt `""`.
+  `send()` ruft einfach `controller.sendMessage(messageInput.text)` auf.
+- Profil-Dialog: `Dialog` mit drei Feldern (Name, Status, Geschlecht); `onAboutToShow` füllt die aktuellen Werte ein,
+  *Save* ist nur aktiv, wenn ein Name eingetragen ist; *Cancel* verwirft Änderungen.
 - Eigene DMs zeigen unter dem Kopf der Blase den Zustellstatus, **rot** bei „nicht zugestellt“.
 - Verlauf als **Sprechblasen**: eigene rechts, fremde links, grün = an alle, orange = direkt,
   Systemmeldungen klein und grau in der Mitte.
 - `textFormat: Text.PlainText`: Text aus dem Netz wird **nie als HTML** interpretiert.
 
 **Was du hier verstehen musst**
-- **Bindungen**: `text: controller.tcpPort` aktualisiert sich von selbst, sobald das `NOTIFY`-Signal kommt.
+- **Bindungen**: `text: controller.tcpPort` oder `controller.activePeerName` aktualisieren sich von selbst, sobald das `NOTIFY`-Signal kommt.
 - `enabled: messageInput.text.trim().length > 0` ist ebenfalls eine Bindung –
   der Senden-Button schaltet sich von selbst ein und aus.
 - Das Ziel ist die **senderId**, kein Listenplatz. Ändert sich die Liste, landet eine DM trotzdem
@@ -286,7 +270,7 @@ Die Oberfläche – deklarativ, ohne Logik.
 
 ---
 
-## 12. `CMakeLists.txt` und `CMakePresets.json`
+## 11. `CMakeLists.txt` und `CMakePresets.json`
 
 - `p2pcore` (statische Bibliothek) ← `eda-p2p` (App) und `tst_*` (Tests).
 - `tst_peermodel` kompiliert `PeerModel.cpp` direkt mit (es liegt in `src/app`, nicht in `p2pcore`) und
@@ -305,14 +289,14 @@ Die Oberfläche – deklarativ, ohne Logik.
 
 ---
 
-## 13. Tests
+## 12. Tests
 
 | Datei | Prüft |
 |---|---|
-| `tst_message.cpp` | Rundreise JSON (inkl. Umlaute/Emoji), alle 6 Typen, neue `messageId` je Nachricht, UTC-Format, 13 Arten ungültiger Eingaben (u. a. fehlende `messageId`, Version 1 und 3) – datengetrieben. |
+| `tst_message.cpp` | Rundreise JSON (inkl. Umlaute/Emoji), alle 6 Typen + `gender`-Normalisierung, neue `messageId` je Nachricht, UTC-Format, 13 Arten ungültiger Eingaben (u. a. fehlende `messageId`, Version 1 und 3) – datengetrieben. |
 | `tst_framecodec.cpp` | Header-Format, Byte-für-Byte-Empfang, mehrere Frames in einem Stück, zu großer Header. |
-| `tst_network.cpp` | Echte Sockets: TCP in beide Richtungen, 5 schnelle Nachrichten, Trennen ohne Fehler, abgelehnte Verbindung, UDP-Broadcast an andere aber nicht an sich selbst, doppelt ankommender Broadcast (gleiche `messageId`) wird nur einmal gemeldet. |
-| `tst_peermodel.cpp` | announce legt an / aktualisiert (keine Doppelzeile), offline nach Timeout (100 ms), bye → offline, erneutes announce → wieder online. |
+| `tst_network.cpp` | Echte Sockets: TCP in beide Richtungen, 5 schnelle Nachrichten, Trennen ohne Fehler, sofortiger Abbruch (`abort`), abgelehnte Verbindung, UDP-Broadcast an andere aber nicht an sich selbst, doppelt ankommender Broadcast (gleiche `messageId`) wird nur einmal gemeldet. |
+| `tst_peermodel.cpp` | announce legt an / aktualisiert (keine Doppelzeile, kein unnötiges `dataChanged` bei unverändertem announce), `gender`, offline nach Timeout (100 ms), bye → offline, erneutes announce → wieder online, Ungelesen-Zähler (hochzählen, zurücksetzen, bleibt bei announce erhalten, unbekannter Peer ignoriert). |
 
 Die UDP-Tests **überspringen** sich (SKIP statt FAIL), wenn das System keinen Broadcast erlaubt –
 etwa ohne Netzwerk oder wenn eine Firewall ihn blockiert.

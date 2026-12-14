@@ -12,17 +12,17 @@ und später Funktionen ergänzen, ohne Bestehendes umzubauen.
 │ rechts: Verlauf (+ Zustellstatus) · unten: [Text] Senden       │
 └──────┬──────────────────────────────────▲─────────────────────┘
        │ Q_INVOKABLE: saveProfile,        │ Properties, Modelle
-       │ sendBroadcast, sendDirect        │
+       │ setActivePeer, sendMessage       │
 ┌──────▼──────────────────────────────────┴─────────────────────┐
 │ ChatController (src/app)                                       │
 │   besitzt: ChatLogModel · PeerModel · ProfileStore (QSettings)  │
-│   announce-Timer 3 s · Ack-Timeout 5 s · Outbox pro Verbindung  │
+│   aktives Ziel · announce 3 s · Ack-Timeout 5 s · Outbox        │
 └──────┬─────────────────────────────────┬──────────────────────┘
        │ Signale/Slots                   │ Signale/Slots
 ┌──────▼───────────────────┐    ┌────────▼─────────────────────┐
 │ UdpService               │    │ TcpService                   │
 │  QUdpSocket, Broadcast   │    │  QTcpServer (eingehend)      │
-│  announce · text · bye   │    │  N × PeerConnection          │
+│  announce · text · bye   │    │  N × (QTcpSocket + Codec)    │
 │  Dedup: 500 messageIds   │    │  hello · dm · ack            │
 └──────┬───────────────────┘    └────────┬─────────────────────┘
        └────────── beide nutzen ─────────┴──► Message, FrameCodec (src/core)
@@ -33,12 +33,11 @@ und später Funktionen ergänzen, ohne Bestehendes umzubauen.
 | `Message` | core | Datenstruktur + JSON hin/zurück. Kein QObject, kein Netzwerk → einfach testbar. |
 | `FrameCodec` | core | Längenpräfix-Framing für TCP. Ohne Socket → testbar mit zerstückelten Daten. |
 | `UdpService` | network | UDP-Port binden, Broadcast senden, empfangen, eigene Nachrichten (UUID) und Duplikate (messageId) verwerfen. |
-| `PeerConnection` | network | Eine TCP-Verbindung: Socket + eigener Empfangspuffer, Timeout, Fehlerbehandlung. |
-| `TcpService` | network | Server (eingehend) + Client (ausgehend), verwaltet Verbindungen über IDs. |
+| `TcpService` | network | Server (eingehend) + Client (ausgehend), verwaltet Verbindungen über int-IDs inkl. eigenem `FrameCodec`-Puffer, Timeout und Fehlerbehandlung. |
 | `ChatLogModel` | app | Chatverlauf als `QAbstractListModel` für die QML-ListView, inkl. Zustellstatus. |
-| `PeerModel` | app | Gefundene Peers (Schlüssel `senderId`) als Listenmodell; ein QTimer markiert nach 10 s ohne announce offline. |
-| `ProfileStore` | app | Anzeigename + Status mit `QSettings` speichern/laden. |
-| `ChatController` | app | Brücke zu QML: Properties + `Q_INVOKABLE`-Methoden; verdrahtet Services, announce, DMs mit Ack. |
+| `PeerModel` | app | Gefundene Peers (Schlüssel `senderId`) als Listenmodell inkl. `gender`, Ungelesen-Zähler und Offline-Timer (10 s). |
+| `ProfileStore` | app | Anzeigename, Status und Geschlecht mit `QSettings` speichern/laden. |
+| `ChatController` | app | Brücke zu QML: Properties (inkl. aktivem Ziel) + `Q_INVOKABLE`-Methoden; verdrahtet Services, announce, DMs mit Ack und Ungelesen-Badge. |
 | `main.cpp` | src | Kommandozeile, Controller erzeugen, QML laden. |
 
 ### Bibliothek `p2pcore`
@@ -93,7 +92,7 @@ Empfangsalgorithmus (`FrameCodec::next`, in einer Schleife aufgerufen):
 ```
 Ben                                              Anna
 announce{tcpPort 50001} ◄──── UDP, alle 3 s ──── Anna
-Klick auf „Anna“, sendDirect(annaId, "Hi")
+Klick auf „Anna“ → setActivePeer(annaId), sendMessage("Hi")
   keine offene Verbindung → connectToPeer(IP aus Datagramm, 50001)
   dm in Outbox, Chatlog: „wird gesendet“, 5-s-Timer
   connected ── hello{Ben} ──────────►            hello → Verbindung Ben merken
@@ -103,9 +102,10 @@ Chatlog: „zugestellt“
 ```
 
 Fehlerfälle: Kein Ack in 5 s, Verbindungsaufbau scheitert (abgelehnt, Timeout) oder Verbindung bricht ab
-→ alle offenen DMs dieser Verbindung „nicht zugestellt“. Die App stürzt dabei nie ab: `PeerConnection`
-meldet jedes Ende genau einmal per `closed()`, `TcpService` löscht sie mit `deleteLater()`.
-Die nächste DM baut eine neue Verbindung auf.
+→ alle offenen DMs dieser Verbindung „nicht zugestellt“. Die App stürzt dabei nie ab: `TcpService`
+meldet jedes Ende genau einmal per `peerDisconnected()` und räumt den Socket mit `deleteLater()` auf.
+Bei einem Ack-Timeout bricht der Controller die tote Verbindung direkt ab, sodass die nächste DM eine
+frische Verbindung aufbaut.
 
 ## Erweiterbarkeit (bewusst noch nicht gebaut)
 

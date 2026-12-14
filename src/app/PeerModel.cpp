@@ -5,7 +5,7 @@ PeerModel::PeerModel(int timeoutMs, QObject* parent)
     , m_timeoutMs(timeoutMs)
 {
     m_clock.start();
-    // EIN Timer für alle Peers statt einem pro Peer: einfacher und reicht völlig.
+    // Ein gemeinsamer 1-s-Timer für alle Peers statt einem Timer pro Peer.
     m_timer.setInterval(1000);
     connect(&m_timer, &QTimer::timeout, this, &PeerModel::checkTimeouts);
     m_timer.start();
@@ -21,16 +21,16 @@ QVariant PeerModel::data(const QModelIndex& index, int role) const
     if (!index.isValid() || index.row() < 0 || index.row() >= m_peers.size())
         return {};
 
-    const Peer& peer = m_peers.at(index.row());
+    const Peer& p = m_peers.at(index.row());
     switch (role) {
-    case PeerIdRole:  return peer.id.toString(QUuid::WithoutBraces);
-    case NameRole:    return peer.name;
-    case StatusRole:  return peer.status;
-    case AddressRole: return peer.address;
-    case TcpPortRole: return peer.tcpPort;
-    case OnlineRole:  return peer.online;
-    case GenderRole:  return peer.gender;
-    case UnreadRole:  return peer.unread;
+    case PeerIdRole:  return p.id.toString(QUuid::WithoutBraces);
+    case NameRole:    return p.name;
+    case StatusRole:  return p.status;
+    case AddressRole: return p.address;
+    case TcpPortRole: return p.tcpPort;
+    case OnlineRole:  return p.online;
+    case GenderRole:  return p.gender;
+    case UnreadRole:  return p.unread;
     default:          return {};
     }
 }
@@ -38,39 +38,44 @@ QVariant PeerModel::data(const QModelIndex& index, int role) const
 QHash<int, QByteArray> PeerModel::roleNames() const
 {
     return {
-        { PeerIdRole, "peerId" },
-        { NameRole, "name" },
-        { StatusRole, "status" },
-        { AddressRole, "address" },
-        { TcpPortRole, "tcpPort" },
-        { OnlineRole, "online" },
-        { GenderRole, "gender" },
-        { UnreadRole, "unread" },
+        {PeerIdRole,  "peerId"},
+        {NameRole,    "name"},
+        {StatusRole,  "status"},
+        {AddressRole, "address"},
+        {TcpPortRole, "tcpPort"},
+        {OnlineRole,  "online"},
+        {GenderRole,  "gender"},
+        {UnreadRole,  "unread"},
     };
 }
 
 void PeerModel::upsert(const QUuid& id, const QString& name, const QString& status,
-    const QString& address, quint16 tcpPort, const QString& gender)
+                       const QString& address, quint16 tcpPort, const QString& gender)
 {
-    int row = indexOf(id);
+    const qint64 now = m_clock.elapsed();
+    const int row = indexOf(id);
     if (row < 0) {
-        row = static_cast<int>(m_peers.size());
-        Peer peer;
-        peer.id = id;
-        beginInsertRows(QModelIndex(), row, row);
-        m_peers.append(peer);
+        const int newRow = static_cast<int>(m_peers.size());
+        beginInsertRows(QModelIndex(), newRow, newRow);
+        m_peers.append({id, name, status, gender, address, tcpPort, now, true, 0});
         endInsertRows();
+        return;
     }
 
-    Peer& peer = m_peers[row];
-    peer.name = name;
-    peer.status = status;
-    peer.gender = gender;
-    peer.address = address;
-    peer.tcpPort = tcpPort;
-    peer.lastSeenMs = m_clock.elapsed();
-    peer.online = true;
-    notifyRow(row);
+    Peer& p = m_peers[row];
+    p.lastSeenMs = now;
+    // Nur neu zeichnen, wenn sich ein sichtbares Feld geändert hat (spart UI-Arbeit alle 3 s).
+    const bool changed = p.name != name || p.status != status || p.gender != gender
+                         || p.address != address || p.tcpPort != tcpPort || !p.online;
+    if (changed) {
+        p.name = name;
+        p.status = status;
+        p.gender = gender;
+        p.address = address;
+        p.tcpPort = tcpPort;
+        p.online = true;
+        notifyRow(row);
+    }
 }
 
 void PeerModel::setOffline(const QUuid& id)
@@ -110,9 +115,8 @@ void PeerModel::checkTimeouts()
 {
     const qint64 now = m_clock.elapsed();
     for (int row = 0; row < m_peers.size(); ++row) {
-        Peer& peer = m_peers[row];
-        if (peer.online && now - peer.lastSeenMs > m_timeoutMs) {
-            peer.online = false;
+        if (m_peers[row].online && now - m_peers[row].lastSeenMs > m_timeoutMs) {
+            m_peers[row].online = false;
             notifyRow(row);
         }
     }
@@ -129,6 +133,5 @@ int PeerModel::indexOf(const QUuid& id) const
 
 void PeerModel::notifyRow(int row)
 {
-    // Sagt der ListView: Diese eine Zeile hat sich geändert -> neu zeichnen.
     emit dataChanged(index(row), index(row));
 }

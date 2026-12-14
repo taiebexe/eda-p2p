@@ -7,17 +7,14 @@
 #include <QUuid>
 #include <QtQml/qqmlregistration.h>
 
-// Alle Peers, die sich per "announce" gemeldet haben – für die Peer-Liste in QML.
-// Schlüssel ist die senderId (nicht die IP: zwei Instanzen auf einem PC haben dieselbe).
-//
-// Online/offline: Jeder Peer meldet sich alle 3 s. Ein QTimer prüft 1× pro
-// Sekunde, wer sich länger als timeoutMs nicht gemeldet hat. Peers werden nicht
-// gelöscht, sondern nur als offline markiert – meldet er sich wieder, ist er online.
+// Per "announce" gefundene Peers für die Peer-Liste links in QML.
+// Schlüssel ist senderId (nicht die IP: zwei Instanzen auf einem PC teilen dieselbe).
+// Ein QTimer prüft 1× pro Sekunde, ob ein Peer länger als timeoutMs stumm blieb -> offline.
 class PeerModel : public QAbstractListModel
 {
     Q_OBJECT
-        QML_ELEMENT
-        QML_UNCREATABLE("PeerModel wird vom ChatController bereitgestellt.")
+    QML_ELEMENT
+    QML_UNCREATABLE("PeerModel wird vom ChatController bereitgestellt.")
 
 public:
     static constexpr int DefaultTimeoutMs = 10000;
@@ -27,12 +24,12 @@ public:
         QUuid id;
         QString name;
         QString status;
-        QString gender;  // male / female / other (oder leer, wenn unbekannt)
+        QString gender;   // male / female / other (oder leer)
         QString address;
         quint16 tcpPort = 0;
-        qint64 lastSeenMs = 0;  // Zeitpunkt des letzten announce (m_clock)
+        qint64 lastSeenMs = 0;
         bool online = false;
-        int unread = 0;  // empfangene dm, die noch niemand angeschaut hat (Badge in der Liste)
+        int unread = 0;   // ungelesene DMs (oranges Badge)
     };
 
     enum Role {
@@ -46,28 +43,22 @@ public:
         UnreadRole,
     };
 
-    // timeoutMs einstellbar, damit der Test nicht 10 s warten muss.
+    // timeoutMs einstellbar, damit Unit-Tests nicht 10 s warten müssen.
     explicit PeerModel(int timeoutMs = DefaultTimeoutMs, QObject* parent = nullptr);
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    // announce empfangen: neuen Peer anlegen oder vorhandenen aktualisieren.
     void upsert(const QUuid& id, const QString& name, const QString& status,
-        const QString& address, quint16 tcpPort, const QString& gender = QString());
-    // bye empfangen.
+                const QString& address, quint16 tcpPort, const QString& gender = {});
     void setOffline(const QUuid& id);
-    // Kopie des Peers; unbekannt -> Peer mit leerer id.
     Peer peer(const QUuid& id) const;
 
-    // Ungelesene Direktnachrichten: +1 pro empfangener dm, 0 sobald der Peer
-    // angeklickt wird. Unbekannte Peers (noch kein announce) werden ignoriert –
-    // ohne Zeile in der Liste gäbe es keinen Ort für das Badge.
     void addUnread(const QUuid& id);
     void clearUnread(const QUuid& id);
 
-    // Wird vom Timer aufgerufen; öffentlich, damit der Test es direkt aufrufen kann.
+    // Öffentlich, damit Tests Timeouts direkt ohne 1-s-Wartezeit prüfen können.
     void checkTimeouts();
 
 private:
@@ -76,6 +67,6 @@ private:
 
     QList<Peer> m_peers;
     int m_timeoutMs;
-    QElapsedTimer m_clock;  // monoton: springt nicht, wenn jemand die Uhr verstellt
+    QElapsedTimer m_clock;  // monoton: robust gegen verstellte Systemuhr
     QTimer m_timer;
 };

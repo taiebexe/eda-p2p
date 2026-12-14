@@ -2,14 +2,12 @@
 
 #include <QString>
 
-// Öffentliches Profil (Anzeigename + kurzer Status + male/female/other), gespeichert mit QSettings.
-// QSettings legt die Werte dort ab, wo das Betriebssystem es vorsieht
-// (macOS: ~/Library/Preferences, Windows: Registry) – überlebt also einen Neustart.
+// Speichert das öffentliche Profil (Name, Status, Geschlecht) über QSettings,
+// damit es einen Neustart überlebt (macOS: Preferences, Windows: Registry).
 class ProfileStore
 {
 public:
-    // instanceKey trennt mehrere Instanzen auf EINEM Rechner (wir nehmen den
-    // TCP-Port). Sonst würden sie sich gegenseitig das Profil überschreiben.
+    // instanceKey (TCP-Port) trennt mehrere Instanzen auf demselben Rechner.
     ProfileStore(const QString& defaultName, const QString& instanceKey);
 
     QString name() const { return m_name; }

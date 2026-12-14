@@ -146,7 +146,8 @@ Auch Timeouts sind `QTimer`s.
 `Message::fromJson` prüft Version, Typ, UUIDs, Zeitstempel und payload und liefert sonst `std::nullopt`
 → Paket wird ignoriert. Unbekannte Typen werden ignoriert, `gender` wird auf `male`/`female`/`other`
 normalisiert. Ein zu großer TCP-Header trennt die Verbindung. Text wird in QML als `PlainText` angezeigt
-(kein HTML-Einschleusen). Abbrüche melden `closed()` genau einmal, `deleteLater` räumt auf.
+(kein HTML-Einschleusen). Abbrüche melden `peerDisconnected()` genau einmal, `deleteLater()` räumt auf,
+und ein Ack-Timeout bricht eine tote Verbindung ab, damit die nächste DM neu verbindet.
 
 **9. Wie funktioniert das Badge für ungelesene Nachrichten?**
 `PeerModel` hat pro Peer einen Zähler `unread`, den QML über die Rolle `unread` liest. Kommt eine `dm`,
