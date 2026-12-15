@@ -6,27 +6,7 @@
 Sie reden nur über Signale und Slots. Dadurch kann man Netzwerk-Code ohne GUI testen
 und später Funktionen ergänzen, ohne Bestehendes umzubauen.
 
-```
-┌──────────────────────── qml/Main.qml ─────────────────────────┐
-│ Kopf: Profil + „Profil …“-Dialog · links: Peers (● online)     │
-│ rechts: Verlauf (+ Zustellstatus) · unten: [Text] Senden       │
-└──────┬──────────────────────────────────▲─────────────────────┘
-       │ Q_INVOKABLE: saveProfile,        │ Properties, Modelle
-       │ setActivePeer, sendMessage       │
-┌──────▼──────────────────────────────────┴─────────────────────┐
-│ ChatController (src/app)                                       │
-│   besitzt: ChatLogModel · PeerModel · ProfileStore (QSettings)  │
-│   aktives Ziel · announce 3 s · Ack-Timeout 5 s · Outbox        │
-└──────┬─────────────────────────────────┬──────────────────────┘
-       │ Signale/Slots                   │ Signale/Slots
-┌──────▼───────────────────┐    ┌────────▼─────────────────────┐
-│ UdpService               │    │ TcpService                   │
-│  QUdpSocket, Broadcast   │    │  QTcpServer (eingehend)      │
-│  announce · text · bye   │    │  N × (QTcpSocket + Codec)    │
-│  Dedup: 500 messageIds   │    │  hello · dm · ack            │
-└──────┬───────────────────┘    └────────┬─────────────────────┘
-       └────────── beide nutzen ─────────┴──► Message, FrameCodec (src/core)
-```
+![EDA P2P Software-Architektur](architecture.svg)
 
 | Klasse | Ordner | Aufgabe |
 |---|---|---|
@@ -36,7 +16,7 @@ und später Funktionen ergänzen, ohne Bestehendes umzubauen.
 | `TcpService` | network | Server (eingehend) + Client (ausgehend), verwaltet Verbindungen über int-IDs inkl. eigenem `FrameCodec`-Puffer, Timeout und Fehlerbehandlung. |
 | `ChatLogModel` | app | Chatverlauf als `QAbstractListModel` für die QML-ListView, inkl. Zustellstatus. |
 | `PeerModel` | app | Gefundene Peers (Schlüssel `senderId`) als Listenmodell inkl. `gender`, Ungelesen-Zähler und Offline-Timer (10 s). |
-| `ProfileStore` | app | Anzeigename, Status und Geschlecht mit `QSettings` speichern/laden. |
+| `ProfileStore` | app | `peerId`, Anzeigename, Status und Geschlecht mit `QSettings` speichern/laden (nur im Speicher bei Ausweich-Port). |
 | `ChatController` | app | Brücke zu QML: Properties (inkl. aktivem Ziel) + `Q_INVOKABLE`-Methoden; verdrahtet Services, announce, DMs mit Ack und Ungelesen-Badge. |
 | `main.cpp` | src | Kommandozeile, Controller erzeugen, QML laden. |
 

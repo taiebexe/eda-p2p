@@ -9,7 +9,7 @@ Datagramm, über TCP in einem Frame mit Längenpräfix (siehe unten). Code: `src
 |---|---|---|
 | `v` | Zahl | Protokollversion, aktuell **2**. Andere Versionen werden verworfen. |
 | `type` | String | einer der 6 Typen unten |
-| `senderId` | UUID | Peer-ID, pro Programmstart neu. Eindeutig, auch bei gleicher IP. |
+| `senderId` | UUID | Peer-ID, pro Profil in `QSettings` gespeichert (bleibt nach Neustart gleich; bei Ausweich-Port einmalig neu). Eindeutig, auch bei gleicher IP. |
 | `senderName` | String | Anzeigename (nicht eindeutig) |
 | `messageId` | UUID | **für jede Nachricht neu**. Duplikaterkennung und Ack beziehen sich darauf. |
 | `timestamp` | String | ISO 8601 in **UTC** mit Millisekunden, z. B. `2026-12-15T09:15:02.123Z` |

@@ -80,6 +80,7 @@ private:
     void onTcpMessage(int connectionId, const Message& message);
     void logSystem(const QString& text);
 
+    QString m_defaultName;
     QUuid m_ownId;
     QUuid m_activePeer;  // leer = An alle (Broadcast)
     quint16 m_requestedUdpPort;

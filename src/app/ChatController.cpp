@@ -10,12 +10,10 @@
 ChatController::ChatController(const QString& defaultName, quint16 udpPort, quint16 tcpPort,
                                QObject* parent)
     : QObject(parent)
-    , m_ownId(QUuid::createUuid())
+    , m_defaultName(defaultName.trimmed().isEmpty() ? tr("Anonym") : defaultName.trimmed())
     , m_requestedUdpPort(udpPort)
     , m_requestedTcpPort(tcpPort)
-    , m_profile(defaultName.trimmed().isEmpty() ? tr("Anonym") : defaultName.trimmed(),
-                QString::number(tcpPort))
-    , m_udp(new UdpService(m_ownId, this))
+    , m_udp(new UdpService({}, this))
     , m_tcp(new TcpService(this))
 {
     connect(m_udp, &UdpService::messageReceived, this, &ChatController::onUdpMessage);
@@ -38,6 +36,18 @@ ChatController::~ChatController()
 
 void ChatController::start()
 {
+    // Erst TCP binden: Das Profil (inkl. peerId) wird erst geladen, wenn der echte Port feststeht,
+    // damit eine zweite Instanz mit Ausweich-Port nicht dieselbe peerId wie die erste bekommt.
+    bool usedFallbackPort = false;
+    if (!m_tcp->listen(m_requestedTcpPort) && m_requestedTcpPort != 0)
+        usedFallbackPort = m_tcp->listen(0);
+
+    const bool persistent = (m_requestedTcpPort != 0 && m_tcp->serverPort() == m_requestedTcpPort);
+    m_profile.load(m_defaultName, persistent ? QString::number(m_tcp->serverPort()) : QString());
+    m_ownId = m_profile.peerId();
+    m_udp->setOwnId(m_ownId);
+    emit profileChanged();
+
     if (m_udp->start(m_requestedUdpPort)) {
         QStringList targets;
         for (const QHostAddress& addr : UdpService::broadcastAddresses())
@@ -48,10 +58,8 @@ void ChatController::start()
                                              : targets.join(", ")));
     }
 
-    // Ist der gewünschte TCP-Port belegt, wählt das OS einen freien Port (0).
-    if (!m_tcp->listen(m_requestedTcpPort) && m_requestedTcpPort != 0 && m_tcp->listen(0))
+    if (usedFallbackPort)
         logSystem(tr("Ausweich-Port gewählt."));
-
     if (m_tcp->serverPort() != 0)
         logSystem(tr("Warte auf TCP-Verbindungen auf Port %1.").arg(m_tcp->serverPort()));
     emit portsChanged();
@@ -176,13 +184,21 @@ void ChatController::onUdpMessage(const Message& message, const QHostAddress& fr
         if (peerName.isEmpty())
             peerName = tr("Anonym");
 
-        const QString oldActiveName = (message.senderId == m_activePeer) ? activePeerName() : QString();
+        const QString addr = from.toString();
+        const auto tcpPort = static_cast<quint16>(port);
+        const PeerModel::Peer existing = m_peers.peer(message.senderId);
+        // Falls ein Peer mit neuer IP oder neuem Port zurückkommt, alte TCP-Verbindung verwerfen.
+        if (!existing.id.isNull() && (existing.address != addr || existing.tcpPort != tcpPort)) {
+            if (const int oldConn = m_connectionByPeer.value(message.senderId, 0); oldConn != 0)
+                m_tcp->disconnectPeer(oldConn, /*abort=*/true);
+        }
+
         m_peers.upsert(message.senderId, peerName,
                        message.payload.value("status").toString().trimmed().left(80),
-                       from.toString(), static_cast<quint16>(port),
+                       addr, tcpPort,
                        Gender::normalize(message.payload.value("gender").toString()));
         // Falls der aktuell gewählte Peer seinen Namen geändert hat, Eingabezeile aktualisieren.
-        if (message.senderId == m_activePeer && peerName != oldActiveName)
+        if (message.senderId == m_activePeer && peerName != existing.name)
             emit activePeerChanged();
     } else if (message.type == MessageType::Bye) {
         m_peers.setOffline(message.senderId);

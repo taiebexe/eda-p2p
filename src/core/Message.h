@@ -39,7 +39,7 @@ struct Message
     static constexpr int ProtocolVersion = 2;
 
     QString type;
-    QUuid senderId;       // Peer-ID (pro Programmstart neu)
+    QUuid senderId;       // Peer-ID (pro Profil persistent in QSettings)
     QString senderName;   // Anzeigename (nicht eindeutig)
     QUuid messageId;      // pro Nachricht eindeutig (Duplikate & Ack)
     QDateTime timestamp;  // immer UTC

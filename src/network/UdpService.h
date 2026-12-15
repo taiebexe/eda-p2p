@@ -24,6 +24,7 @@ public:
 
     explicit UdpService(const QUuid& ownId, QObject* parent = nullptr);
 
+    void setOwnId(const QUuid& ownId) { m_ownId = ownId; }
     bool start(quint16 port);
     bool sendBroadcast(const Message& message);
     quint16 port() const { return m_port; }

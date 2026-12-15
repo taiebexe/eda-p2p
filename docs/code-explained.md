@@ -45,7 +45,7 @@ Datenstruktur einer Nachricht plus Umwandlung in JSON und zurück.
 - `payload` ist immer ein Objekt. Neue Nachrichtentypen (Profil, Bild) brauchen kein neues Außenformat.
 - `v` (Version) erlaubt inkompatible Änderungen, ohne dass alte Programme Unsinn anzeigen. Genau das
   ist mit v2 passiert: `messageId` ist Pflicht, v1-Nachrichten werden verworfen.
-- `senderId` = **wer** (pro Programmstart), `messageId` = **welche Nachricht**. Duplikate und Acks
+- `senderId` = **wer** (pro Profil persistent in `QSettings`), `messageId` = **welche Nachricht**. Duplikate und Acks
   brauchen die zweite: Zwei gleiche Texte vom selben Peer sind trotzdem zwei Nachrichten.
 
 ---
@@ -172,12 +172,12 @@ Alle per `announce` gefundenen Peers, als Listenmodell für die Peer-Liste links
 
 ## 7. `src/app/ProfileStore.h` / `ProfileStore.cpp`
 
-Öffentliches Profil (Name, Status, Geschlecht) – lesen beim Start, schreiben bei *Save*.
+Öffentliches Profil (`peerId`, Name, Status, Geschlecht) – laden nach dem TCP-Start, schreiben bei *Save*.
 
 - Kein QObject, nur eine kleine Klasse um `QSettings`.
-- Konstruktor: `settings.value("name", defaultName)` – beim ersten Start gibt es noch nichts, dann gilt
-  der Standardname (`--name` bzw. Benutzername). `gender` wird über `Gender::normalize()` abgesichert.
-- `save()`: Werte merken und in `QSettings` schreiben.
+- `load(defaultName, instanceKey)`: liest `peerId`, `name`, `status` und `gender` (über `Gender::normalize()` abgesichert). Gibt es noch keine `peerId`, wird sie einmalig erzeugt und sofort gespeichert – so bleibt derselbe Eintrag in der Peer-Liste nach einem Neustart erhalten.
+- Ist `instanceKey` leer (automatischer Ausweich-Port oder `--tcp-port 0`), bleibt alles nur im Speicher mit einer frischen `peerId`. So kollidiert eine zweite Instanz ohne `--tcp-port` nie mit der ersten.
+- `save()`: Werte merken und (falls `m_group` gesetzt) in `QSettings` schreiben.
 
 **Was du hier verstehen musst**
 - `QSettings` speichert dort, wo es das Betriebssystem vorsieht (macOS: `~/Library/Preferences`,
@@ -194,7 +194,8 @@ Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
 - Erzeugt die eigene `QUuid`, besitzt `UdpService`, `TcpService`, `ChatLogModel`, `PeerModel`, `ProfileStore`.
 - `Q_PROPERTY`s: `displayName`, `status`, `gender`, `udpPort`, `tcpPort`, `activePeerId`, `activePeerName`, `localAddresses`, `peers`, `chatLog`.
 - `Q_INVOKABLE`: `saveProfile`, `setActivePeer(peerId)`, `sendMessage(text)`.
-- `start()`: Ports öffnen (TCP belegt → Port 0), sofort `announce`, dann alle 3 s per `QTimer`.
+- `start()`: öffnet **zuerst** den TCP-Port (belegt → Port 0), lädt dann `ProfileStore` passend zum echten Port, setzt `m_ownId` in `UdpService`, öffnet UDP, sendet sofort `announce`, dann alle 3 s per `QTimer`.
+- Bei `announce` mit geänderter IP oder geändertem TCP-Port bricht der Controller eine alte TCP-Verbindung zu diesem Peer sofort ab, damit die nächste DM die neue Adresse nutzt.
 - `saveProfile()`: speichern, `profileChanged`, **sofort** `announce`.
 - `setActivePeer()`: merkt sich das Ziel (`""` = Broadcast) und setzt das Ungelesen-Badge auf 0. Benennt sich der gewählte Peer per `announce` um, meldet der Controller `activePeerChanged`, sodass auch die Eingabezeile sofort den neuen Namen zeigt.
 - `sendMessage()`: ruft je nach aktivem Ziel `sendBroadcast()` (UDP) oder `sendDirect()` (TCP) auf.

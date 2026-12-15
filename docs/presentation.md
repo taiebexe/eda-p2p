@@ -23,12 +23,14 @@
 
 ## 3. Architektur (1 Folie)
 
-- Diagramm aus `docs/architecture.md`
-- Drei Schichten: **QML** (Anzeige) → **ChatController** (Brücke) → **UdpService / TcpService** (Netzwerk)
+![EDA P2P Software-Architektur](architecture.svg)
+
+- Drei Schichten: **QML** (Anzeige) → **ChatController** (Brücke + Zustand) → **UdpService / TcpService** (Netzwerk)
 - Grundregel: Netzwerk kennt die Oberfläche nicht, die Oberfläche fasst keinen Socket an –
   alles über **Signale/Slots**, kein Blockieren, keine eigenen Threads
-- Neu in `src/app`: **PeerModel** (Peer-Liste mit Offline-Timer und Zähler für ungelesene DMs) und
-  **ProfileStore** (Profil speichern)
+- `src/core/` + `src/network/` bilden die statische Bibliothek `p2pcore` (ohne GUI in `ctest` testbar)
+- Neu in `src/app`: **PeerModel** (Peer-Liste mit Offline-Timer und Ungelesen-Zähler) und
+  **ProfileStore** (persistentes Profil inkl. `peerId`)
 
 ## 4. Protokoll v2 (1 Folie)
 
@@ -59,8 +61,9 @@ Vorbereitung: zwei Laptops im **Handy-Hotspot**, App vorher einmal gestartet
    **Badge „2“**. Anna klickt auf Ben → Badge verschwindet, Anna antwortet direkt.
 7. **Neustart – Profil bleibt erhalten**: Anna schließt die App → bei Ben und Cem sofort **offline** (`bye`).
    Anna startet neu, **mit demselben** `--tcp-port 50001` → Name, Status und Geschlecht sind noch da
-   (`QSettings`), und nach höchstens 3 s ist Anna bei den anderen wieder **online**.
-   Achtung: Das Profil wird **pro TCP-Port** gespeichert. Mit einem anderen Port startet sie mit leerem Profil.
+   (`QSettings`). Weil auch die `peerId` pro Profil gespeichert wird, wechselt **derselbe** Eintrag bei
+   Ben und Cem nach höchstens 3 s wieder auf **grün** (kein doppelter Eintrag).
+   Achtung: Mit einem anderen Port (oder automatischem Ausweich-Port) startet eine Instanz mit eigenem Profil und eigener ID.
 8. **Fehlerfall 1 – sauber beenden**: Cem schließt die App → bei Anna und Ben sofort **offline** (`bye`).
 9. **Fehlerfall 2 – nicht zugestellt**: Laptop 2 aus dem Hotspot nehmen (oder App hart beenden), Ben schickt
    Cem eine DM → nach 5 s **„nicht zugestellt“**, App läuft weiter. Ohne `bye` wird Cem nach 10 s offline.
@@ -69,31 +72,45 @@ Vorbereitung: zwei Laptops im **Handy-Hotspot**, App vorher einmal gestartet
 **Plan B** (Netz geht nicht): Demo mit drei Instanzen auf einem Laptop
 (`--tcp-port 50001/50002/50003`, Testplan Abschnitt 1).
 
-## 6. Wie wir KI genutzt haben
+## 6. Aufgabenverteilung im Team
 
-- KI-Assistent (Claude) als **Tutor und Pair-Programmer**: Architekturvorschlag, Code-Gerüst,
-  Erklärungen, Testplan, Dokumentation
-- Vorgehen in Phasen: Plan → Code → Tests → Doku. Nach jeder Phase haben wir geprüft und selbst
-  entschieden (z. B. **QML statt Widgets**, Deutsch als Teamsprache)
+| Mitglied | Schwerpunkte in Meilenstein 2 |
+|---|---|
+| **Taieb Bourbia** | Protokoll v2 (`messageId`, Dedup), Peer Discovery, `PeerModel`, `ProfileStore`, TCP-DMs mit `ack`, Refactoring (`PeerConnection` in `TcpService` integriert), Bugfixes, UI-Redesign, README |
+| **Nouha Soua** | Badge für ungelesene Direktnachrichten inkl. Unit-Tests (PR #3), Protokoll- und Präsentationsdoku (`gender`, Neustart-Demo; PR #1 & #2) |
+| **Mohammad Amin Daneshkhah** | `gender`-Feld im Profil und im `announce` (Normalisierung auf `male`/`female`/`other`), Basis aus Meilenstein 1 |
+
+Zusammenarbeit über gemeinsames GitHub-Repository (Branches, Pull Requests, gemeinsame Code-Durchsprache anhand von `docs/code-explained.md`).
+
+## 7. Aufgetretene Probleme und Lösungen
+
+| Problem | Ursache | Lösung |
+|---|---|---|
+| Broadcast an `255.255.255.255` scheiterte unter macOS (*No route to host*) | Unspezifische Broadcast-Adresse; OS rät die Netzwerkkarte (unter Windows oft VPN/VirtualBox) | An die Subnetz-Broadcast-Adresse **jeder** aktiven IPv4-Karte senden (`QNetworkInterface`); Duplikate über die letzten 500 `messageId`s filtern |
+| DMs nach WLAN-Abbruch dauerhaft fehlgeschlagen | Halb-offener TCP-Socket blieb nach 5-s-Ack-Timeout in `m_connectionByPeer` | Bei Ack-Timeout (und bei IP-/Port-Wechsel) tote Verbindung sofort mit `abort` schließen; nächste DM verbindet neu |
+| Alter Peer-Name in der Eingabezeile nach Umbenennung | QML hielt eine eigene Kopie (`targetName`) getrennt vom Controller | `ChatController` ist einzige Quelle der Wahrheit (`activePeerId`, `activePeerName`, `sendMessage()`) |
+| Doppelter Peer-Eintrag nach Neustart & Port-Kollision | `senderId` wurde bei jedem Start neu erzeugt; Profil wurde vor dem TCP-Port-Fallback geladen | `peerId` pro Profil in `QSettings` speichern; TCP zuerst binden, bei Ausweich-Port Profil nur im Speicher halten |
+| Zwei Instanzen auf einem PC / Uni-WLAN (eduroam) | TCP-Port nicht teilbar; eduroam isoliert Clients und blockiert Broadcasts | UDP mit `ShareAddress \| ReuseAddressHint`; TCP über `--tcp-port` (+ Ausweich-Port `0`); Demo über Handy-Hotspot |
+
+## 8. Wie wir KI genutzt haben
+
+- KI-Assistenten als **Tutor und Pair-Programmer**: Architekturvorschlag, Code-Gerüst, Review/Refactoring, UI-Entwurf, Erklärungen und Dokumentation
+- Vorgehen in Phasen: Plan → Code → Tests → Doku. Nach jeder Phase haben wir geprüft und selbst entschieden (z. B. **QML statt Widgets**, `PeerConnection` wieder in `TcpService` zusammenführen, Deutsch als Teamsprache)
 - **Alles selbst gebaut, getestet und durchgesprochen**. Erklärungen in `docs/code-explained.md`
-- Grenzen: KI kann Netzwerkprobleme vor Ort (Firewall, Uni-WLAN) nicht sehen. Die haben wir selbst
-  getestet und gelöst
+- Grenzen: KI sieht lokale Netzwerkprobleme (Firewall, Uni-WLAN) und visuelles Rendering erst, wenn man sie konkret misst bzw. prüft
 - Erfahrungen:
   - **Korrigiert:** Der erste Vorschlag nutzte Qt Widgets. Weil der Kurs QML nutzt, haben wir umgestellt.
-  - **Korrigiert:** Broadcasts an `255.255.255.255` scheiterten unter macOS zeitweise („No route to host“).
-    Die erste KI-Erklärung (fehlende Berechtigung) war falsch; ein kleines Testprogramm zeigte die echte
-    Ursache. Jetzt senden wir an die Broadcast-Adresse jeder Netzwerkkarte.
-  - **Gelernt:** Ein grüner Test heißt nicht automatisch, dass er gelaufen ist (SKIP lesen!), und eine
-    plausible Erklärung ist erst richtig, wenn man sie gemessen hat.
+  - **Korrigiert:** Beim macOS-Broadcast-Fehler war die erste KI-Erklärung (fehlende Berechtigung) falsch; ein kleines Testprogramm zeigte `255.255.255.255` als Ursache.
+  - **Gelernt:** Ein grüner Testlauf kann `SKIP`s verstecken (`ctest -V` prüfen), und eine plausible Erklärung zählt erst nach Messung.
 
-## 7. Offene Fragen an den Betreuer
+## 9. Offene Fragen an den Betreuer
 
 - Dürfen wir für Abgabe/Demo einen Handy-Hotspot nutzen, oder muss es im Uni-Netz laufen?
 - Wie soll der lokale Verlauf gespeichert werden – JSON-Datei, SQLite (Qt SQL) oder egal?
 - Gibt es Vorgaben zur Bildgröße beim Bildversand?
 - Reicht „nicht zugestellt“ nach 5 s, oder sollen DMs automatisch erneut gesendet werden?
 
-## 8. Nächste Schritte
+## 10. Nächste Schritte
 
 1. **Bilder**: neuer Typ `image` über TCP (Längenpräfix ist schon binärfähig, bis 16 MiB)
 2. **Verlauf**: `HistoryStore` speichert Nachrichten lokal (`QStandardPaths::AppDataLocation`)
@@ -102,7 +119,7 @@ Vorbereitung: zwei Laptops im **Handy-Hotspot**, App vorher einmal gestartet
 
 ---
 
-## 9. Mögliche Betreuerfragen
+## 11. Mögliche Betreuerfragen
 
 **1. Wie finden sich die Peers, ohne dass man eine IP eintippt?**
 Jede Instanz sendet alle 3 s ein `announce` per UDP-Broadcast mit Name, Status, Geschlecht und TCP-Port.
@@ -123,8 +140,9 @@ weil ein `readyRead` mehrere Nachrichten enthalten kann. Längen über 16 MiB �
 Getestet in `tst_framecodec` (Byte für Byte und zusammengeklebt).
 
 **4. Warum empfangt ihr eure eigenen Broadcasts nicht, und warum nicht über die IP?**
-Ein Broadcast kommt auch beim Sender an. Zwei Instanzen auf einem PC haben dieselbe IP. Deshalb bekommt
-jede Instanz beim Start eine zufällige `QUuid` als `senderId`. Ist sie gleich der eigenen → verwerfen.
+Ein Broadcast kommt auch beim Sender an. Zwei Instanzen auf einem PC haben dieselbe IP. Deshalb hat
+jedes Profil eine eindeutige `QUuid` als `senderId` (persistent in `QSettings`, bei Ausweich-Port einmalig neu).
+Ist sie gleich der eigenen → verwerfen.
 
 **5. Wozu braucht ihr die `messageId` bei UDP?**
 Wir senden über **jede** Netzwerkkarte. Wer mit zwei Karten im selben Netz hängt (z. B. LAN + WLAN),
