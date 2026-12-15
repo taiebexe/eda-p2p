@@ -245,15 +245,16 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
 - `required property ChatController controller` – wird aus C++ gesetzt.
 - `import QtQuick.Controls.Material`: fester **Material-Stil**, damit die App auf Windows, macOS und Linux
   gleich aussieht. In `main.cpp` wird die kompakte Desktop-Variante `Dense` gewählt.
-- Aufbau: Kopfzeile (Profil, *Profil …*, Meine IP, TCP-/UDP-Port) · links *Peers im LAN* aus dem
-  `PeerModel` (Punkt grün/grau, Name, `gender`-Kapsel, oranges Ungelesen-Badge, Status) · rechts der Verlauf · unten **ein** Eingabefeld.
+- Aufbau: zweispaltig – links App-Kopf, *An alle (Broadcast)*, *Peers im LAN* aus dem
+  `PeerModel` (Initialen-Avatar mit grünem/grauem Online-Punkt, Name, `gender`-Kapsel, oranges Ungelesen-Badge, Status) und unten das eigene Profil mit *Profil …*; rechts Gesprächskopf inkl. IP-/Port-Badges, Verlauf und eine einheitliche Eingabeleiste.
+- Farbpalette passt sich automatisch an den Hell- und Dunkelmodus des Betriebssystems an (`isDark` über `Material.background.hslLightness`).
 - Ziel: Klick auf einen Peer ruft `controller.setActivePeer(peerId)` auf, *An alle (Broadcast)* übergibt `""`.
   `send()` ruft einfach `controller.sendMessage(messageInput.text)` auf.
 - Profil-Dialog: `Dialog` mit drei Feldern (Name, Status, Geschlecht); `onAboutToShow` füllt die aktuellen Werte ein,
   *Save* ist nur aktiv, wenn ein Name eingetragen ist; *Cancel* verwirft Änderungen.
-- Eigene DMs zeigen unter dem Kopf der Blase den Zustellstatus, **rot** bei „nicht zugestellt“.
-- Verlauf als **Sprechblasen**: eigene rechts, fremde links, grün = an alle, orange = direkt,
-  Systemmeldungen klein und grau in der Mitte.
+- Eigene DMs zeigen rechts unten neben der Uhrzeit den Zustellstatus (`✓ zugestellt`, **rot** bei `! nicht zugestellt`).
+- Verlauf als **Sprechblasen**: eigene getönt rechts, fremde links mit grünem (UDP) bzw. orangem (TCP) Farbstreifen,
+  Systemmeldungen als ruhige Kapsel mittig.
 - `textFormat: Text.PlainText`: Text aus dem Netz wird **nie als HTML** interpretiert.
 
 **Was du hier verstehen musst**

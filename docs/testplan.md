@@ -20,7 +20,7 @@ Windows Registry-Schlüssel `HKCU\Software\TH Koeln\EDA P2P` löschen.
 |---|---|---|---|
 | 1.1 | Instanz A starten: `--name Anna --tcp-port 50001` | Fenster „EDA P2P – Anna“; Verlauf: „UDP-Broadcast aktiv auf Port 45454, sende an: …“ (Broadcast-Adresse eures Netzes), „Warte auf TCP-Verbindungen auf Port 50001“ | |
 | 1.2 | B (`--name Ben --tcp-port 50002`) und C (`--name Cem --tcp-port 50003`) starten | Nach höchstens 3 s steht bei **jeder** Instanz links *Peers im LAN (2)* mit den anderen beiden, **grüner** Punkt. Sich selbst sieht niemand. | |
-| 1.3 | In A *Profil …* → Status „In der Mensa“, Name „Anna K.“ → *Save* | Kopfzeile von A zeigt „Anna K. – In der Mensa“. Bei B und C ändert sich der Eintrag **sofort** (nicht erst nach 3 s). | |
+| 1.3 | In A *Profil …* → Status „In der Mensa“, Name „Anna K.“ → *Save* | Profilbereich unten links in A zeigt „Anna K.“ / „In der Mensa“. Bei B und C ändert sich der Eintrag **sofort** (nicht erst nach 3 s). | |
 | 1.4 | A schließen und mit demselben Befehl neu starten | Profil „Anna K.“ + Status bleiben erhalten (QSettings), obwohl `--name Anna` übergeben wurde | |
 | 1.5 | In A links *An alle (Broadcast)* → „Hallo von Anna“ → *Senden* | B und C zeigen je **eine grüne** Blase links: „Anna K. · an alle · HH:mm“. A zeigt sie **genau einmal** rechts (kein Echo). | |
 | 1.6 | In B links auf „Anna K.“ klicken → Text → *Senden* | Unten steht „An Anna K.:“. A zeigt eine **orange** Blase „Ben · direkt“. C bekommt **nichts**. Bei B wechselt der Status in der Blase von „wird gesendet“ auf **„zugestellt“**. | |

@@ -12,19 +12,34 @@ ApplicationWindow {
 
     readonly property var genderOptions: ["male", "female", "other"]
     readonly property bool isDirect: controller.activePeerId !== ""
-    readonly property color broadcastColor: Material.color(Material.Teal)
-    readonly property color directColor: Material.color(Material.DeepOrange)
+    readonly property bool isDark: Material.background.hslLightness < 0.5
 
-    width: 1000
+    // Semantische Farbpalette (passt sich automatisch an Hell-/Dunkelmodus an).
+    readonly property color bgCanvas:      isDark ? "#111418" : "#F8FAFC"
+    readonly property color bgSidebar:     isDark ? "#171B21" : "#F1F5F9"
+    readonly property color bgSurface:     isDark ? "#1E242D" : "#FFFFFF"
+    readonly property color bgHover:       isDark ? "#252C37" : "#E2E8F0"
+    readonly property color borderSubtle:  isDark ? "#28303D" : "#E2E8F0"
+    readonly property color textPrimary:   isDark ? "#F1F5F9" : "#0F172A"
+    readonly property color textMuted:     isDark ? "#94A3B8" : "#64748B"
+
+    // Kanal-Farben: Grün/Petrol = Broadcast (UDP), Orange = Direkt (TCP).
+    readonly property color broadcastColor: isDark ? "#2DD4BF" : "#0F766E"
+    readonly property color directColor:    isDark ? "#FB923C" : "#EA580C"
+    readonly property color activeAccent:   isDirect ? directColor : broadcastColor
+    readonly property color onlineGreen:    isDark ? "#22C55E" : "#16A34A"
+    readonly property color errorRed:       isDark ? "#F87171" : "#DC2626"
+
+    width: 1020
     height: 680
-    minimumWidth: 720
-    minimumHeight: 460
+    minimumWidth: 740
+    minimumHeight: 480
     visible: true
+    color: bgCanvas
     title: qsTr("EDA P2P – %1").arg(controller.displayName)
 
     Material.theme: Material.System
-    Material.accent: Material.Teal
-    Material.primary: "#00695C"
+    Material.accent: isDirect ? Material.DeepOrange : Material.Teal
 
     function send() {
         if (controller.sendMessage(messageInput.text))
@@ -36,49 +51,81 @@ ApplicationWindow {
         messageInput.forceActiveFocus()
     }
 
-    // --- Kopfzeile ---------------------------------------------------------
-    header: ToolBar {
-        Material.foreground: "white"
-        padding: 8
-        leftPadding: 16
-        rightPadding: 16
+    function initialOf(name) {
+        const s = name.trim()
+        return s.length > 0 ? s.charAt(0).toUpperCase() : "?"
+    }
+
+    // Kompaktes Daten-Badge für IP und Ports oben rechts.
+    component NetPill: Rectangle {
+        id: pill
+        property string label
+        property string value
+        radius: 6
+        color: window.bgSurface
+        border.color: window.borderSubtle
+        implicitWidth: Math.min(pillRow.implicitWidth + 16, 230)
+        implicitHeight: 26
 
         RowLayout {
+            id: pillRow
             anchors.fill: parent
-            spacing: 12
-
-            Label { text: qsTr("EDA P2P"); font.pixelSize: 20; font.bold: true }
-            Item { Layout.fillWidth: true }
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
+            spacing: 5
 
             Label {
-                text: window.controller.status === ""
-                      ? window.controller.displayName
-                      : "%1 – %2".arg(window.controller.displayName).arg(window.controller.status)
+                text: pill.label
+                font.pixelSize: 11
+                color: window.textMuted
+            }
+            Label {
+                Layout.fillWidth: true
+                text: pill.value
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                Layout.maximumWidth: 260
+                font.pixelSize: 11
+                font.bold: true
+                color: window.textPrimary
             }
-            Button { text: qsTr("Profil …"); flat: true; onClicked: profileDialog.open() }
-
-            InfoChip { caption: qsTr("Meine IP"); value: window.controller.localAddresses }
-            InfoChip { caption: qsTr("TCP");      value: window.controller.tcpPort }
-            InfoChip { caption: qsTr("UDP");      value: window.controller.udpPort }
         }
     }
 
-    component InfoChip: Rectangle {
-        property string caption
-        property var value
-        radius: 6
-        color: Qt.rgba(1, 1, 1, 0.15)
-        implicitWidth: chipText.implicitWidth + 16
-        implicitHeight: chipText.implicitHeight + 10
-        Label {
-            id: chipText
-            anchors.centerIn: parent
-            color: "white"
-            text: "%1  <b>%2</b>".arg(parent.caption).arg(parent.value)
-            textFormat: Text.StyledText  // nur eigene Daten, kein Netz-Text
+    // Runder Initialen-Avatar mit Online-/Offline-Punkt.
+    component Avatar: Item {
+        id: avatar
+        property string name: ""
+        property bool online: true
+        property color tint: window.broadcastColor
+        property color ringColor: window.bgSidebar
+        implicitWidth: 34
+        implicitHeight: 34
+
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: Qt.alpha(avatar.tint, window.isDark ? 0.22 : 0.16)
+            border.color: Qt.alpha(avatar.tint, window.isDark ? 0.45 : 0.35)
+            opacity: avatar.online ? 1 : 0.45
+
+            Label {
+                anchors.centerIn: parent
+                text: window.initialOf(avatar.name)
+                textFormat: Text.PlainText
+                font.pixelSize: 14
+                font.bold: true
+                color: avatar.tint
+            }
+        }
+        Rectangle {
+            width: 11
+            height: 11
+            radius: 5.5
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            color: avatar.online ? window.onlineGreen : window.textMuted
+            border.width: 2
+            border.color: avatar.ringColor
         }
     }
 
@@ -86,37 +133,165 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        // --- Linke Spalte: automatisch gefundene Peers ---------------------
-        Pane {
+        // --- Linke Spalte: App-Kopf, Kanäle, Peers, eigenes Profil ----------
+        Rectangle {
             Layout.fillHeight: true
-            Layout.preferredWidth: 280
-            Material.elevation: 2
-            padding: 14
+            Layout.preferredWidth: 286
+            color: window.bgSidebar
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 6
+                spacing: 0
 
-                Label {
-                    text: qsTr("Peers im LAN (%1)").arg(peerList.count)
-                    font.bold: true
-                    font.pixelSize: 15
-                }
-
-                ItemDelegate {
+                // App-Titel
+                Item {
                     Layout.fillWidth: true
-                    text: qsTr("An alle (Broadcast)")
-                    highlighted: !window.isDirect
-                    onClicked: window.selectTarget("")
+                    Layout.preferredHeight: 60
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 20
+                        anchors.rightMargin: 16
+                        spacing: 10
+
+                        Rectangle {
+                            implicitWidth: 34
+                            implicitHeight: 34
+                            radius: 9
+                            color: Qt.alpha(window.broadcastColor, window.isDark ? 0.22 : 0.15)
+                            border.color: Qt.alpha(window.broadcastColor, 0.5)
+                            Label {
+                                anchors.centerIn: parent
+                                text: "P2P"
+                                font.pixelSize: 11
+                                font.bold: true
+                                color: window.broadcastColor
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("EDA P2P")
+                                font.pixelSize: 15
+                                font.bold: true
+                                color: window.textPrimary
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("LAN-Chat ohne Server")
+                                font.pixelSize: 11
+                                color: window.textMuted
+                            }
+                        }
+                    }
                 }
 
-                MenuSeparator { Layout.fillWidth: true }
+                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.borderSubtle }
 
+                // Kanal: An alle (Broadcast)
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.margins: 10
+                    spacing: 4
+
+                    ItemDelegate {
+                        id: broadcastItem
+                        Layout.fillWidth: true
+                        implicitHeight: 44
+                        padding: 0
+                        onClicked: window.selectTarget("")
+
+                        background: Rectangle {
+                            radius: 8
+                            color: !window.isDirect
+                                   ? Qt.alpha(window.broadcastColor, window.isDark ? 0.18 : 0.12)
+                                   : (broadcastItem.hovered ? window.bgHover : "transparent")
+                            border.color: !window.isDirect ? Qt.alpha(window.broadcastColor, 0.45) : "transparent"
+                        }
+
+                        contentItem: RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 10
+
+                            Rectangle {
+                                implicitWidth: 34
+                                implicitHeight: 34
+                                radius: 9
+                                color: Qt.alpha(window.broadcastColor, window.isDark ? 0.22 : 0.16)
+                                Label {
+                                    anchors.centerIn: parent
+                                    text: "#"
+                                    font.pixelSize: 16
+                                    font.bold: true
+                                    color: window.broadcastColor
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: qsTr("An alle (Broadcast)")
+                                    font.pixelSize: 13
+                                    font.bold: !window.isDirect
+                                    color: window.textPrimary
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: qsTr("UDP · gesamtes LAN")
+                                    font.pixelSize: 11
+                                    color: window.textMuted
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Überschrift Peer-Liste
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.topMargin: 4
+                    Layout.bottomMargin: 6
+
+                    Label {
+                        text: qsTr("Peers im LAN")
+                        font.pixelSize: 12
+                        font.bold: true
+                        color: window.textMuted
+                    }
+                    Item { Layout.fillWidth: true }
+                    Rectangle {
+                        radius: 9
+                        color: window.bgSurface
+                        border.color: window.borderSubtle
+                        implicitWidth: Math.max(20, countLabel.implicitWidth + 10)
+                        implicitHeight: 18
+                        Label {
+                            id: countLabel
+                            anchors.centerIn: parent
+                            text: peerList.count
+                            font.pixelSize: 11
+                            font.bold: true
+                            color: window.textMuted
+                        }
+                    }
+                }
+
+                // Peer-Liste (automatisch per announce)
                 ListView {
                     id: peerList
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    Layout.leftMargin: 10
+                    Layout.rightMargin: 10
                     clip: true
+                    spacing: 4
                     model: window.controller.peers
 
                     delegate: ItemDelegate {
@@ -130,24 +305,39 @@ ApplicationWindow {
                         required property string gender
                         required property int unread
 
+                        readonly property bool selected: window.controller.activePeerId === peerId
+
                         width: ListView.view.width
-                        highlighted: window.controller.activePeerId === peerId
+                        implicitHeight: 54
+                        padding: 0
                         onClicked: window.selectTarget(peerId)
 
+                        background: Rectangle {
+                            radius: 8
+                            color: peerRow.selected
+                                   ? Qt.alpha(window.directColor, window.isDark ? 0.18 : 0.12)
+                                   : (peerRow.hovered ? window.bgHover : "transparent")
+                            border.color: peerRow.selected ? Qt.alpha(window.directColor, 0.45) : "transparent"
+                        }
+
                         contentItem: RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
                             spacing: 10
 
-                            // Online-Punkt (grün = aktiv, grau = offline).
-                            Rectangle {
-                                implicitWidth: 10
-                                implicitHeight: 10
-                                radius: 5
-                                color: peerRow.online ? "#2E7D32" : "#9E9E9E"
+                            Avatar {
+                                name: peerRow.name
+                                online: peerRow.online
+                                tint: peerRow.selected ? window.directColor : window.textMuted
+                                ringColor: peerRow.selected
+                                           ? Qt.tint(window.bgSidebar, Qt.alpha(window.directColor, window.isDark ? 0.18 : 0.12))
+                                           : window.bgSidebar
                             }
 
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: 0
+                                spacing: 1
 
                                 RowLayout {
                                     Layout.fillWidth: true
@@ -158,41 +348,44 @@ ApplicationWindow {
                                         text: peerRow.name
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
+                                        font.pixelSize: 13
+                                        font.bold: peerRow.selected || peerRow.unread > 0
+                                        color: window.textPrimary
                                         opacity: peerRow.online ? 1 : 0.5
                                     }
 
                                     // Geschlecht-Kapsel (male / female / other).
                                     Rectangle {
                                         visible: peerRow.gender !== ""
-                                        radius: 8
-                                        color: "transparent"
-                                        border.width: 1
-                                        border.color: Qt.rgba(0.5, 0.5, 0.5, 0.7)
-                                        opacity: peerRow.online ? 1 : 0.5
-                                        implicitWidth: genderText.implicitWidth + 12
-                                        implicitHeight: genderText.implicitHeight + 2
+                                        radius: 6
+                                        color: window.bgSurface
+                                        border.color: window.borderSubtle
+                                        opacity: peerRow.online ? 0.9 : 0.45
+                                        implicitWidth: genderText.implicitWidth + 10
+                                        implicitHeight: 17
                                         Label {
                                             id: genderText
                                             anchors.centerIn: parent
                                             text: peerRow.gender
                                             textFormat: Text.PlainText
                                             font.pixelSize: 10
+                                            color: window.textMuted
                                         }
                                     }
 
-                                    // Badge: Anzahl ungelesener DMs.
+                                    // Oranges Badge für ungelesene DMs.
                                     Rectangle {
                                         visible: peerRow.unread > 0
-                                        radius: height / 2
+                                        radius: 9
                                         color: window.directColor
-                                        implicitHeight: unreadText.implicitHeight + 4
-                                        implicitWidth: Math.max(implicitHeight, unreadText.implicitWidth + 10)
+                                        implicitHeight: 18
+                                        implicitWidth: Math.max(18, unreadText.implicitWidth + 10)
                                         Label {
                                             id: unreadText
                                             anchors.centerIn: parent
                                             text: peerRow.unread > 99 ? "99+" : peerRow.unread
                                             color: "white"
-                                            font.pixelSize: 11
+                                            font.pixelSize: 10
                                             font.bold: true
                                         }
                                     }
@@ -205,38 +398,143 @@ ApplicationWindow {
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     font.pixelSize: 11
-                                    opacity: 0.6
+                                    color: window.textMuted
+                                    opacity: peerRow.online ? 0.9 : 0.5
                                 }
                             }
                         }
                     }
 
                     Label {
-                        anchors.fill: parent
+                        anchors.centerIn: parent
+                        width: parent.width - 24
                         visible: peerList.count === 0
+                        horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
-                        opacity: 0.6
-                        font.italic: true
-                        text: qsTr("Noch niemand gefunden. Andere Instanzen erscheinen hier automatisch.")
+                        font.pixelSize: 12
+                        color: window.textMuted
+                        text: qsTr("Noch niemand gefunden. Andere Instanzen im selben LAN erscheinen automatisch.")
+                    }
+                }
+
+                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.borderSubtle }
+
+                // Eigenes Profil am unteren Rand der Seitenleiste
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 62
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 20
+                        anchors.rightMargin: 10
+                        spacing: 10
+
+                        Avatar {
+                            name: window.controller.displayName
+                            online: true
+                            tint: window.broadcastColor
+                            ringColor: window.bgSidebar
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Label {
+                                Layout.fillWidth: true
+                                text: window.controller.displayName
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                font.pixelSize: 13
+                                font.bold: true
+                                color: window.textPrimary
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: window.controller.status !== "" ? window.controller.status
+                                                                      : qsTr("Kein Status gesetzt")
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                font.pixelSize: 11
+                                color: window.textMuted
+                            }
+                        }
+                        Button {
+                            text: qsTr("Profil …")
+                            flat: true
+                            font.pixelSize: 12
+                            onClicked: profileDialog.open()
+                        }
                     }
                 }
             }
         }
 
-        // --- Rechte Seite: Verlauf + Eingabe -------------------------------
+        Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: window.borderSubtle }
+
+        // --- Rechte Seite: Gesprächskopf, Verlauf, Eingabeleiste ------------
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
 
+            // Gesprächskopf + Netzwerk-Status (IP, TCP, UDP)
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 60
+                color: window.bgSidebar
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 20
+                    anchors.rightMargin: 16
+                    spacing: 10
+
+                    Rectangle {
+                        implicitWidth: 10
+                        implicitHeight: 10
+                        radius: 5
+                        color: window.activeAccent
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Label {
+                            Layout.fillWidth: true
+                            text: window.isDirect ? window.controller.activePeerName
+                                                  : qsTr("An alle (Broadcast)")
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            font.pixelSize: 15
+                            font.bold: true
+                            color: window.textPrimary
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: window.isDirect ? qsTr("Direktnachricht per TCP mit Ack")
+                                                  : qsTr("UDP-Broadcast an alle im LAN")
+                            elide: Text.ElideRight
+                            font.pixelSize: 11
+                            color: window.textMuted
+                        }
+                    }
+
+                    NetPill { label: qsTr("IP");  value: window.controller.localAddresses }
+                    NetPill { label: qsTr("TCP"); value: String(window.controller.tcpPort) }
+                    NetPill { label: qsTr("UDP"); value: String(window.controller.udpPort) }
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.borderSubtle }
+
+            // Chatverlauf
             ListView {
                 id: chatView
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                spacing: 6
-                topMargin: 12
-                bottomMargin: 12
+                spacing: 8
+                topMargin: 16
+                bottomMargin: 16
                 model: window.controller.chatLog
                 ScrollBar.vertical: ScrollBar {}
                 onCountChanged: Qt.callLater(chatView.positionViewAtEnd)
@@ -251,118 +549,248 @@ ApplicationWindow {
                     required property string delivery
 
                     readonly property bool isSystem: channel === "System"
+                    readonly property bool isDirectMsg: channel === "Direkt"
                     readonly property bool isFailed: delivery === "nicht zugestellt"
-                    readonly property color channelColor: channel === "Direkt" ? window.directColor
-                                                                               : window.broadcastColor
+                    readonly property color accent: isDirectMsg ? window.directColor : window.broadcastColor
+                    readonly property string deliveryBadge:
+                        delivery === "zugestellt"       ? "✓ " + delivery :
+                        delivery === "nicht zugestellt" ? "! " + delivery :
+                        delivery !== ""                 ? "… " + delivery : ""
 
                     width: ListView.view.width
-                    height: isSystem ? systemText.implicitHeight + 4 : bubble.height
+                    height: isSystem ? systemPill.implicitHeight + 4 : bubble.height
 
                     // Natürliche Textbreite vor Umbruch messen, damit Blasen nicht schrumpfen.
-                    TextMetrics { id: bodyMetrics; font: body.font; text: row.messageText }
-                    TextMetrics { id: metaMetrics; font: meta.font; text: meta.text }
+                    TextMetrics { id: bodyMetrics;   font: body.font;       text: row.messageText }
+                    TextMetrics { id: senderMetrics; font: senderText.font; text: row.senderName }
+                    TextMetrics { id: footerMetrics; font: footerText.font; text: footerText.text }
 
-                    Label {
-                        id: systemText
+                    // Systemmeldungen: ruhige, mittige Kapsel.
+                    Rectangle {
+                        id: systemPill
                         visible: row.isSystem
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(implicitWidth, parent.width - 40)
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        textFormat: Text.PlainText
-                        font.pixelSize: 12
-                        opacity: 0.6
-                        text: "%1 · %2".arg(row.time).arg(row.messageText)
+                        radius: 10
+                        color: window.bgSurface
+                        border.color: window.borderSubtle
+                        implicitWidth: Math.min(systemText.implicitWidth + 20, parent.width - 48)
+                        implicitHeight: systemText.implicitHeight + 8
+
+                        Label {
+                            id: systemText
+                            anchors.centerIn: parent
+                            width: Math.min(implicitWidth, row.width - 68)
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
+                            font.pixelSize: 11
+                            color: window.textMuted
+                            text: "%1  %2".arg(row.time).arg(row.messageText)
+                        }
                     }
 
-                    // Eigene Blasen rechts, fremde links; grün = Broadcast, orange = Direkt.
+                    // Chatblase: eigene getönt rechts, fremde als ruhige Karte mit Farbstreifen links.
                     Rectangle {
                         id: bubble
                         visible: !row.isSystem
                         anchors.right: row.outgoing ? parent.right : undefined
                         anchors.left: row.outgoing ? undefined : parent.left
-                        anchors.leftMargin: 16
-                        anchors.rightMargin: 16
-                        width: Math.min(Math.ceil(Math.max(bodyMetrics.advanceWidth,
-                                                           metaMetrics.advanceWidth)) + 32,
-                                        row.width * 0.7)
-                        height: content.implicitHeight + 16
-                        radius: 10
-                        color: Qt.alpha(row.channelColor, row.outgoing ? 0.28 : 0.12)
-                        border.color: Qt.alpha(row.channelColor, 0.5)
+                        anchors.leftMargin: 20
+                        anchors.rightMargin: 20
+                        width: Math.min(
+                                   Math.max(150,
+                                            Math.ceil(Math.max(bodyMetrics.advanceWidth,
+                                                               senderMetrics.advanceWidth + 64,
+                                                               footerMetrics.advanceWidth)) + 30),
+                                   Math.min(540, row.width * 0.72))
+                        height: content.implicitHeight + 18
+                        radius: 12
+                        color: row.outgoing
+                               ? Qt.tint(window.bgSurface, Qt.alpha(row.accent, window.isDark ? 0.22 : 0.16))
+                               : window.bgSurface
+                        border.color: row.outgoing
+                                      ? Qt.alpha(row.accent, window.isDark ? 0.50 : 0.45)
+                                      : window.borderSubtle
+
+                        // Farbstreifen links bei eingehenden Nachrichten zeigt sofort UDP vs. TCP.
+                        Rectangle {
+                            visible: !row.outgoing
+                            width: 3
+                            radius: 1.5
+                            anchors.left: parent.left
+                            anchors.leftMargin: 1
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            anchors.topMargin: 9
+                            anchors.bottomMargin: 9
+                            color: row.accent
+                        }
 
                         ColumnLayout {
                             id: content
                             anchors.fill: parent
-                            anchors.margins: 8
-                            anchors.leftMargin: 14
+                            anchors.topMargin: 9
+                            anchors.bottomMargin: 9
+                            anchors.leftMargin: row.outgoing ? 14 : 16
                             anchors.rightMargin: 14
-                            spacing: 2
+                            spacing: 4
 
-                            Label {
-                                id: meta
+                            RowLayout {
                                 Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                font.pixelSize: 11
-                                color: row.channelColor
-                                textFormat: Text.PlainText
-                                text: "%1  ·  %2  ·  %3"
-                                      .arg(row.senderName)
-                                      .arg(row.channel === "Direkt" ? qsTr("direkt") : qsTr("an alle"))
-                                      .arg(row.time)
+                                spacing: 8
+
+                                Label {
+                                    id: senderText
+                                    Layout.fillWidth: true
+                                    text: row.senderName
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    color: row.accent
+                                }
+                                Rectangle {
+                                    radius: 5
+                                    color: Qt.alpha(row.accent, window.isDark ? 0.18 : 0.12)
+                                    implicitWidth: channelTag.implicitWidth + 10
+                                    implicitHeight: 17
+                                    Label {
+                                        id: channelTag
+                                        anchors.centerIn: parent
+                                        text: row.isDirectMsg ? qsTr("direkt") : qsTr("an alle")
+                                        font.pixelSize: 10
+                                        font.bold: true
+                                        color: row.accent
+                                    }
+                                }
                             }
-                            Label {
-                                visible: row.delivery !== ""
-                                font.pixelSize: 11
-                                font.bold: row.isFailed
-                                color: row.isFailed ? Material.color(Material.Red) : row.channelColor
-                                text: row.delivery
-                            }
+
                             Label {
                                 id: body
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
-                                textFormat: Text.PlainText  // kein HTML aus dem Netz interpretieren
-                                font.pixelSize: 15
+                                textFormat: Text.PlainText  // Text aus dem Netz nie als HTML parsen
+                                font.pixelSize: 14
+                                lineHeight: 1.3
+                                color: window.textPrimary
                                 text: row.messageText
+                            }
+
+                            Label {
+                                id: footerText
+                                Layout.alignment: Qt.AlignRight
+                                font.pixelSize: 11
+                                font.bold: row.isFailed
+                                color: row.isFailed ? window.errorRed : window.textMuted
+                                text: row.deliveryBadge !== ""
+                                      ? "%1  %2".arg(row.time).arg(row.deliveryBadge)
+                                      : row.time
                             }
                         }
                     }
                 }
             }
 
-            // --- Eingabe: Ziel wird links in der Peer-Liste gewählt --------
-            Pane {
+            // --- Eingabeleiste: einheitliche abgerundete Leiste -------------
+            Item {
                 Layout.fillWidth: true
-                Material.elevation: 4
-                padding: 10
+                Layout.preferredHeight: 68
 
-                RowLayout {
+                Rectangle {
                     anchors.fill: parent
-                    spacing: 8
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 8
+                    anchors.bottomMargin: 14
+                    radius: 12
+                    color: window.bgSurface
+                    border.width: messageInput.activeFocus ? 1.5 : 1
+                    border.color: messageInput.activeFocus ? window.activeAccent : window.borderSubtle
 
-                    Label {
-                        text: window.isDirect ? qsTr("An %1:").arg(window.controller.activePeerName)
-                                              : qsTr("An alle:")
-                        textFormat: Text.PlainText
-                        font.bold: true
-                        color: window.isDirect ? window.directColor : window.broadcastColor
-                    }
-                    TextField {
-                        id: messageInput
-                        Layout.fillWidth: true
-                        selectByMouse: true
-                        placeholderText: window.isDirect ? qsTr("Private Nachricht …")
-                                                         : qsTr("Nachricht an alle im LAN …")
-                        onAccepted: if (sendButton.enabled) window.send()
-                    }
-                    Button {
-                        id: sendButton
-                        text: qsTr("Senden")
-                        highlighted: true
-                        Material.accent: window.isDirect ? Material.DeepOrange : Material.Teal
-                        enabled: messageInput.text.trim().length > 0
-                        onClicked: window.send()
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 6
+                        spacing: 8
+
+                        // Ziel-Chip links im Eingabefeld
+                        Rectangle {
+                            radius: 7
+                            color: Qt.alpha(window.activeAccent, window.isDark ? 0.20 : 0.14)
+                            implicitWidth: Math.min(targetLabel.implicitWidth + 16, 150)
+                            implicitHeight: 28
+                            Label {
+                                id: targetLabel
+                                anchors.centerIn: parent
+                                width: Math.min(implicitWidth, 134)
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                font.pixelSize: 12
+                                font.bold: true
+                                color: window.activeAccent
+                                text: window.isDirect ? qsTr("An %1").arg(window.controller.activePeerName)
+                                                      : qsTr("An alle")
+                            }
+                        }
+
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: 4
+                                visible: messageInput.text.length === 0
+                                elide: Text.ElideRight
+                                font.pixelSize: 14
+                                color: window.textMuted
+                                text: window.isDirect
+                                      ? qsTr("Private Nachricht an %1 schreiben …").arg(window.controller.activePeerName)
+                                      : qsTr("Nachricht an alle im LAN schreiben …")
+                            }
+                            TextInput {
+                                id: messageInput
+                                anchors.fill: parent
+                                anchors.leftMargin: 4
+                                anchors.rightMargin: 4
+                                verticalAlignment: TextInput.AlignVCenter
+                                selectByMouse: true
+                                color: window.textPrimary
+                                selectionColor: Qt.alpha(window.activeAccent, 0.35)
+                                selectedTextColor: window.textPrimary
+                                font.pixelSize: 14
+                                onAccepted: if (sendButton.enabled) window.send()
+                            }
+                        }
+
+                        Button {
+                            id: sendButton
+                            text: qsTr("Senden")
+                            enabled: messageInput.text.trim().length > 0
+                            implicitHeight: 34
+                            leftPadding: 16
+                            rightPadding: 16
+                            font.pixelSize: 13
+                            font.bold: true
+                            onClicked: window.send()
+
+                            contentItem: Label {
+                                text: sendButton.text
+                                font: sendButton.font
+                                color: sendButton.enabled ? "white" : window.textMuted
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                radius: 8
+                                color: sendButton.enabled
+                                       ? (sendButton.down ? Qt.darker(window.activeAccent, 1.15) : window.activeAccent)
+                                       : window.bgHover
+                            }
+                        }
                     }
                 }
             }
@@ -403,7 +831,7 @@ ApplicationWindow {
             Label { text: qsTr("Anzeigename") }
             TextField {
                 id: nameEdit
-                Layout.preferredWidth: 300
+                Layout.preferredWidth: 320
                 selectByMouse: true
                 onTextChanged: profileDialog.updateSaveButton()
                 onAccepted: profileDialog.submitIfValid()
@@ -411,7 +839,7 @@ ApplicationWindow {
             Label { text: qsTr("Status (kurz)") }
             TextField {
                 id: statusEdit
-                Layout.preferredWidth: 300
+                Layout.preferredWidth: 320
                 maximumLength: 80
                 placeholderText: qsTr("z. B. In der Bibliothek")
                 selectByMouse: true
@@ -420,7 +848,7 @@ ApplicationWindow {
             Label { text: qsTr("Geschlecht") }
             ComboBox {
                 id: genderEdit
-                Layout.preferredWidth: 300
+                Layout.preferredWidth: 320
                 model: window.genderOptions
             }
         }

@@ -1,168 +1,136 @@
-# EDA P2P – LAN-Chat ohne Server
+# EDA P2P
 
-Plattformübergreifende Desktop-App (C++17, Qt 6, QML) für Peer-to-Peer-Kommunikation
-im lokalen Netz. Projekt im Modul EDA, TH Köln, WS 2026/27.
+Plattformübergreifender LAN-Chat ohne zentralen Server, geschrieben in C++17 mit Qt 6 und QML. Projekt im Modul EDA an der TH Köln (WS 2026/27).
 
-**Stand Meilenstein 15.12.2026 (Aufgabenblatt 2)**
-- Peers finden sich **automatisch** (UDP-`announce` alle 3 s, offline nach 10 s oder `bye`)
-- Öffentliches **Profil** (Name + Status + Auswahl male/female/other), gespeichert mit QSettings
-- Textnachrichten an alle per **UDP-Broadcast**, Duplikate per `messageId` erkannt
-- **Direktnachrichten per TCP** mit Empfangsbestätigung (`ack`), sonst „nicht zugestellt“
-- **Badge für ungelesene Direktnachrichten** in der Peer-Liste (zurückgesetzt beim Anklicken)
-- Mehrere Instanzen auf einem PC möglich (verschiedene `--tcp-port`)
-- Unit-Tests (Qt Test) für Nachrichtenformat, Framing, Netzwerk und Peer-Liste
+![EDA P2P – Hauptfenster mit Peer-Liste, Broadcast- und Direktnachrichten](docs/screenshot.png)
 
-| Dokument | Inhalt |
-|---|---|
-| [docs/protocol.md](docs/protocol.md) | Protokoll v2: Felder, 6 Nachrichtentypen, Zeiten, Beispiele |
-| [docs/architecture.md](docs/architecture.md) | Klassen, Ablauf einer Direktnachricht, TCP-Framing, Erweiterbarkeit |
-| [docs/code-explained.md](docs/code-explained.md) | Jede Datei erklärt + „Was du hier verstehen musst“ |
-| [docs/testplan.md](docs/testplan.md) | Testplan und Fehlersuche (Firewall, WLAN, Ports) |
-| [docs/presentation.md](docs/presentation.md) | Stichpunkte für die Präsentation + Betreuerfragen |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Git-Workflow im Team |
+## Funktionen (Stand 15.12.2026)
+
+- **Automatische Peer-Suche:** Jede Instanz sendet alle 3 s ein `announce` per UDP-Broadcast. Nach 10 s ohne Rückmeldung oder sofort bei `bye` wird ein Peer als offline markiert.
+- **Öffentliches Profil:** Anzeigename, kurzer Status (max. 80 Zeichen) und Geschlecht (`male` / `female` / `other`) werden lokal mit `QSettings` gespeichert und überleben einen Neustart.
+- **Broadcast-Chat (UDP):** Nachrichten an alle im LAN werden über jede aktive IPv4-Netzwerkkarte gesendet. Eigene Pakete (`senderId`) und Duplikate (`messageId`) filtert der Empfänger heraus.
+- **Direktnachrichten (TCP):** Direktverbindungen mit 4-Byte-Längenpräfix, Empfangsbestätigung (`ack`) und Statusanzeige (*wird gesendet*, *zugestellt* oder *nicht zugestellt* nach 5 s).
+- **Ungelesen-Badge:** Eingehende Direktnachrichten von nicht ausgewählten Peers zeigen ein oranges Badge mit der Anzahl in der Peer-Liste.
+- **Mehrere Instanzen auf einem PC:** Über verschiedene `--tcp-port`-Werte lassen sich beliebig viele Instanzen parallel testen.
+- **Tests:** 4 Qt-Test-Suiten für JSON-Protokoll, TCP-Framing, echte Sockets und Peer-Modell.
 
 ## Voraussetzungen
 
-- **Qt 6.5 oder neuer** (getestet mit 6.12.0), Komponenten: *Qt Quick*, *Qt Network*
-  (beide im Standard-Desktop-Paket enthalten)
-- **CMake ≥ 3.21** und **Ninja** (beides über den Qt-Installer unter *Developer and Designer Tools* installierbar)
-- Compiler: Windows **MSVC 2022** (Visual Studio 2022) · macOS **Xcode Command Line Tools** · Linux **GCC/Clang**
+- Qt 6.5 oder neuer (getestet mit Qt 6.10 und 6.12; Komponenten *Qt Quick* und *Qt Network*)
+- CMake >= 3.21 und Ninja (über den Qt-Installer unter *Developer and Designer Tools*)
+- Compiler: MSVC 2022 (Windows), Xcode Command Line Tools (macOS) oder GCC/Clang (Linux)
 
-### Einmalig: Umgebungsvariable `QTDIR`
+### Einmalig: `QTDIR` setzen
 
-`CMakePresets.json` findet Qt über `QTDIR`. So steht kein persönlicher Pfad im Repo.
+`CMakePresets.json` liest den Qt-Pfad aus der Umgebungsvariablen `QTDIR`, damit keine lokalen Pfade im Repository stehen.
 
-| System | Beispielwert |
-|---|---|
-| Windows | `C:\Qt\6.12.0\msvc2022_64` |
-| macOS | `$HOME/Qt/6.12.0/macos` |
-| Linux | `$HOME/Qt/6.12.0/gcc_64` |
+| Betriebssystem | Beispielwert | Wo setzen |
+|---|---|---|
+| Windows | `C:\Qt\6.12.0\msvc2022_64` | Benutzervariable in den Windows-Umgebungsvariablen, danach Visual Studio neu starten |
+| macOS | `$HOME/Qt/6.12.0/macos` | `export QTDIR=...` in `~/.zshrc` |
+| Linux | `$HOME/Qt/6.12.0/gcc_64` | `export QTDIR=...` in `~/.bashrc` |
 
-Windows: *Systemsteuerung → System → Erweiterte Systemeinstellungen → Umgebungsvariablen*,
-neue Benutzervariable `QTDIR`. Danach Visual Studio **neu starten**.
-macOS/Linux: `export QTDIR=...` in `~/.zshrc` bzw. `~/.bashrc`.
-
-## Bauen und Starten
-
-### Windows – Visual Studio 2022
-
-1. Visual Studio Installer: Workload **„Desktopentwicklung mit C++“** (enthält CMake, Ninja und MSVC).
-2. Optional: Erweiterung **Qt VS Tools** (Hilfe zu Qt-Typen, QML-Syntaxfarben). Für das
-   Bauen ist sie *nicht* nötig – das macht CMake.
-3. *Datei → Öffnen → Ordner…* → Repo-Ordner wählen. Visual Studio erkennt `CMakePresets.json`.
-4. Oben in der Symbolleiste Konfiguration **„Debug (Windows, MSVC x64)“** wählen.
-5. Startelement **eda-p2p.exe** wählen → **F5** (Debuggen) oder **Strg+F5**.
-6. Parameter für die zweite Instanz: Rechtsklick auf `CMakeLists.txt` →
-   *Debug- und Starteinstellungen hinzufügen* → in `launch.vs.json` ergänzen:
-   ```json
-   "args": [ "--name", "Ben", "--tcp-port", "50002" ]
-   ```
-   Oder einfach die exe aus `build\windows-debug\` per PowerShell starten (siehe unten).
-7. Tests: *Test → Test-Explorer* oder `ctest --preset windows-debug` in der *Developer PowerShell*.
-
-> Fehlt beim Starten außerhalb von Visual Studio eine `Qt6Core.dll`, liegt
-> `%QTDIR%\bin` nicht im `PATH`. Entweder in den PATH aufnehmen oder einmal
-> `%QTDIR%\bin\windeployqt.exe --qmldir qml build\windows-debug\eda-p2p.exe` ausführen.
-
-Kommandozeile (Developer PowerShell for VS 2022):
-
-```powershell
-cmake --preset windows-debug
-cmake --build --preset windows-debug
-ctest --preset windows-debug
-$env:Path = "$env:QTDIR\bin;$env:Path"
-.\build\windows-debug\eda-p2p.exe --name Anna --tcp-port 50001
-.\build\windows-debug\eda-p2p.exe --name Ben  --tcp-port 50002
-```
-
-### Windows/macOS/Linux – Qt Creator
-
-*Datei → Datei oder Projekt öffnen…* → `CMakeLists.txt` → Kit „Desktop Qt 6.x“ wählen →
-*Ausführen* (Strg+R). Kommandozeilenargumente: *Projekte → Ausführen → Kommandozeilenargumente*.
+## Schnellstart
 
 ### macOS
 
 ```sh
 export PATH="$HOME/Qt/Tools/CMake/CMake.app/Contents/bin:$HOME/Qt/Tools/Ninja:$PATH"
 export QTDIR="$HOME/Qt/6.12.0/macos"
+
 cmake --preset debug
 cmake --build --preset debug
-ctest --preset debug
+ctest --preset debug --output-on-failure
 
-# Zwei Instanzen:
+# Zwei Instanzen zum Testen auf einem Mac:
 open -n build/debug/eda-p2p.app --args --name Anna --tcp-port 50001
 open -n build/debug/eda-p2p.app --args --name Ben  --tcp-port 50002
 ```
 
-Beim ersten Start fragt macOS: *„EDA P2P möchte Geräte im lokalen Netzwerk finden“* →
-**Erlauben**. Ohne diese Erlaubnis schlägt der Broadcast mit „No route to host“ fehl
-(Details in [docs/testplan.md](docs/testplan.md)).
+### Windows (Visual Studio 2022 & PowerShell)
+
+In **Visual Studio 2022** (Workload *Desktopentwicklung mit C++*; *Qt VS Tools* ist optional):
+
+1. *Datei -> Öffnen -> Ordner…* und den Repo-Ordner wählen (Visual Studio erkennt `CMakePresets.json`).
+2. Oben die Konfiguration **Debug (Windows, MSVC x64)** und als Startelement `eda-p2p.exe` wählen.
+3. Mit **F5** bauen und starten. Tests laufen über *Test -> Test-Explorer*.
+4. Für eine zweite Instanz per *Developer PowerShell for VS 2022* starten oder in `launch.vs.json` Argumente ergänzen (`"args": ["--name", "Ben", "--tcp-port", "50002"]`).
+
+Oder direkt in der **Developer PowerShell for VS 2022**:
+
+```powershell
+cmake --preset windows-debug
+cmake --build --preset windows-debug
+ctest --preset windows-debug --output-on-failure
+
+$env:Path = "$env:QTDIR\bin;$env:Path"
+.\build\windows-debug\eda-p2p.exe --name Anna --tcp-port 50001
+.\build\windows-debug\eda-p2p.exe --name Ben  --tcp-port 50002
+```
+
+> Meldet Windows beim Start außerhalb von Visual Studio eine fehlende `Qt6Core.dll`, liegt `%QTDIR%\bin` nicht im `PATH`. Alternativ einmal `%QTDIR%\bin\windeployqt.exe --qmldir qml build\windows-debug\eda-p2p.exe` ausführen.
 
 ### Linux
 
 ```sh
 export PATH="$HOME/Qt/Tools/CMake/bin:$HOME/Qt/Tools/Ninja:$PATH"
 export QTDIR="$HOME/Qt/6.12.0/gcc_64"
+
 cmake --preset debug
 cmake --build --preset debug
-ctest --preset debug
+ctest --preset debug --output-on-failure
+
 ./build/debug/eda-p2p --name Anna --tcp-port 50001 &
 ./build/debug/eda-p2p --name Ben  --tcp-port 50002 &
 ```
 
-Ubuntu/Debian brauchen evtl. `sudo apt install libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0`.
+Unter Ubuntu/Debian fehlen bei Bedarf `libgl1-mesa-dev`, `libxkbcommon-dev` und `libxcb-cursor0`.
 
-## Demo mit 3 Instanzen
+### Qt Creator
 
-Alle Rechner im **selben Netz/WLAN** (kein Gäste-WLAN mit Client-Isolation).
-UDP-Port bleibt überall 45454; der TCP-Port muss nur **pro Rechner** verschieden sein.
+*Datei -> Datei oder Projekt öffnen…* -> `CMakeLists.txt` -> Desktop-Qt-6-Kit wählen -> **Strg+R**. Startargumente stehen unter *Projekte -> Ausführen*.
 
-| | Rechner | Befehl (macOS; Windows: `.\build\windows-debug\eda-p2p.exe …`) |
+## Bedienung und Demo
+
+Alle Geräte müssen im selben Netzwerk sein. Weil Uni-WLANs wie eduroam Broadcasts oft blockieren, empfiehlt sich für Demos ein Handy-Hotspot.
+
+| Option | Standard | Bedeutung |
 |---|---|---|
-| 1 | Rechner 1 | `open -n build/debug/eda-p2p.app --args --name Anna --tcp-port 50001` |
-| 2 | Rechner 1 | `open -n build/debug/eda-p2p.app --args --name Ben --tcp-port 50002` |
-| 3 | Rechner 2 | `open -n build/debug/eda-p2p.app --args --name Cem --tcp-port 50001` |
+| `-n, --name` | Benutzername | Anzeigename beim ersten Start; danach zählt das gespeicherte Profil |
+| `-u, --udp-port` | `45454` | Gemeinsamer Broadcast-Kanal (muss bei allen Instanzen gleich sein) |
+| `-t, --tcp-port` | `45455` | Eigener Port für DMs (pro Rechner eindeutig; belegt -> automatischer Ausweich-Port). Profile werden pro TCP-Port gespeichert |
 
-Nach spätestens 3 s steht jeder bei den anderen links in der Peer-Liste (grüner Punkt).
+**Kurzer Ablauf mit 3 Instanzen (2 Rechner):**
 
-### Firewall / macOS
+1. Rechner 1 startet Anna (`--tcp-port 50001`) und Ben (`--tcp-port 50002`), Rechner 2 startet Cem (`--tcp-port 50001`). Nach spätestens 3 s erscheinen alle in der linken Peer-Liste mit grünem Punkt.
+2. Über **Profil …** unten links lassen sich Name, Status und Geschlecht ändern. Die Änderung erscheint sofort bei allen anderen.
+3. Mit **An alle (Broadcast)** gehen Nachrichten grün per UDP an alle; ein Klick auf einen Peer sendet orange per TCP direkt mit Empfangsbestätigung.
+4. Trifft eine Direktnachricht von einem gerade nicht ausgewählten Peer ein, zeigt die Liste neben seinem Namen ein oranges Badge. Ein Klick darauf setzt den Zähler auf 0.
 
-- **macOS:** Beim ersten Start *„EDA P2P möchte Geräte im lokalen Netzwerk finden“* → **Erlauben**.
-  Nachträglich: *Systemeinstellungen → Datenschutz & Sicherheit → Lokales Netzwerk*.
-  Bei aktiver macOS-Firewall eingehende Verbindungen für `eda-p2p` zulassen.
-- **Windows:** Beim ersten Start fragt die Windows-Firewall → Zugriff für **private Netzwerke** erlauben.
-  Ist das Netz als „Öffentlich“ eingestuft, kommen Broadcasts nicht an → in den
-  Netzwerkeinstellungen auf **Privat** umstellen.
-- Firmen-/Uni-WLAN (z. B. eduroam) blockiert oft Broadcasts → Handy-Hotspot oder eigener Router.
-  Mehr in [docs/testplan.md](docs/testplan.md).
-
-## Bedienung
-
-| Kommandozeilenoption | Standard | Bedeutung |
-|---|---|---|
-| `-n, --name` | Benutzername | Anzeigename beim **ersten** Start; danach gilt das gespeicherte Profil |
-| `-u, --udp-port` | 45454 | Broadcast-„Kanal“ – **bei allen gleich** |
-| `-t, --tcp-port` | 45455 | eigener Port für Direktnachrichten – **pro Instanz auf einem Rechner verschieden**. Ist er belegt, wählt die App automatisch einen freien. Das Profil wird pro TCP-Port gespeichert. |
-
-1. **Profil:** oben *Profil …* → Name, Status und Dropdown *Geschlecht* (male / female / other) → *Save*.
-   Die anderen sehen es sofort in ihrer Peer-Liste (kleine Kapsel neben dem Namen).
-2. **An alle:** links *An alle (Broadcast)* wählen → Text → *Senden* (oder Enter). Erscheint **grün**.
-3. **Direktnachricht:** links auf einen Peer klicken → Text → *Senden*. Erscheint **orange** mit
-   Status *wird gesendet* → *zugestellt* bzw. **nicht zugestellt** (kein Ack in 5 s).
-4. **Ungelesen:** Schreibt dir jemand direkt, während ein anderer Eintrag gewählt ist, erscheint
-   neben seinem Namen ein **oranges Badge** mit der Anzahl. Klick auf den Peer setzt es auf 0.
+Bei Firewall- oder WLAN-Problemen (macOS-Dialog *Lokales Netzwerk*, Windows-Netzwerkprofil *Privat*, Ports prüfen) hilft [docs/testplan.md](docs/testplan.md).
 
 ## Projektstruktur
 
 ```
-CMakeLists.txt        Build: Bibliothek p2pcore, App eda-p2p, Tests
-CMakePresets.json     gemeinsame Build-Konfiguration (VS, Qt Creator, Kommandozeile)
-packaging/            macOS Info.plist (Bundle-ID, Text für die Erlaubnis „Lokales Netzwerk“)
-qml/Main.qml          Oberfläche
-src/main.cpp          Start: Kommandozeile, Controller, QML-Engine
-src/core/             Message (JSON-Format), FrameCodec (TCP-Framing) – ohne Netzwerk
-src/network/          UdpService, TcpService – ohne GUI
-src/app/              ChatController, ChatLogModel, PeerModel, ProfileStore – Brücke C++ ↔ QML
-tests/                Qt-Test-Programme
-docs/                 Dokumentation
+CMakeLists.txt        Targets: Bibliothek p2pcore, App eda-p2p und 4 Testprogramme
+CMakePresets.json     Gemeinsame Build-Konfiguration über QTDIR
+packaging/            macOS Info.plist (Bundle-ID und Hinweis für Lokales Netzwerk)
+qml/Main.qml          QML-Oberfläche (adaptiver Hell-/Dunkelmodus)
+src/main.cpp          Einstiegspunkt, Kommandozeile, Start von Controller und QML-Engine
+src/core/             Message (JSON-Protokoll v2), FrameCodec (4-Byte-TCP-Framing)
+src/network/          UdpService, TcpService – reine Netzwerkschicht ohne GUI
+src/app/              ChatController, ChatLogModel, PeerModel, ProfileStore
+tests/                Qt-Test-Programme (tst_message, tst_framecodec, tst_network, tst_peermodel)
+docs/                 Protokoll, Architektur, Code-Erklärung, Testplan, Präsentation, Screenshot
 ```
+
+## Weitere Dokumentation
+
+| Dokument | Inhalt |
+|---|---|
+| [docs/protocol.md](docs/protocol.md) | Protokoll v2: Felder, 6 Nachrichtentypen, Timeouts und Beispiele |
+| [docs/architecture.md](docs/architecture.md) | Schichten, Klassendiagramm, Ablauf einer DM und Erweiterbarkeit |
+| [docs/code-explained.md](docs/code-explained.md) | Datei-für-Datei-Erklärung für die Präsentation |
+| [docs/testplan.md](docs/testplan.md) | Manuelle Testfälle und Fehlersuche (Firewall, WLAN, Ports) |
+| [docs/presentation.md](docs/presentation.md) | Stichpunkte für den Meilenstein und typische Betreuerfragen |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Branch-Modell, Pull Requests und Code-Stil im Team |
