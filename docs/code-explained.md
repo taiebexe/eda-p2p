@@ -109,7 +109,7 @@ Server und Client in einem – das „Peer“ in Peer-to-Peer.
 
 - `listen(port)`: `QTcpServer::listen(QHostAddress::Any, port)`. Port 0 = Betriebssystem wählt.
 - `onNewConnection()`: `while (hasPendingConnections())` → `registerSocket()` → `peerConnected(id)`.
-- `connectToPeer()`: neuer `QTcpSocket` → `registerSocket()` → `connectToHost()` + 5-s-`QTimer::singleShot` als Timeout.
+- `connectToPeer()`: neuer `QTcpSocket` → `registerSocket()` → `connectToHost()` + 5-s-`QTimer::singleShot` als Timeout. `connectToHost()` läuft dabei erst im nächsten Durchlauf der Ereignisschleife (`Qt::QueuedConnection`), damit der Aufrufer die ID schon kennt, wenn ein Sofortfehler wie „Network unreachable“ gemeldet wird.
 - Intern speichert `m_connections` zu jeder `int`-ID ein `Connection{QTcpSocket*, FrameCodec}` (jeder Socket hat seinen eigenen Framing-Puffer).
 - `send()`: `FrameCodec::encode(message.toJson())` → `write()` (blockiert nicht).
 - `onReadyRead(id)`: `readAll()` → Codec → Schleife über `next()` → Signal `messageReceived(id, msg)`. Bei kaputtem Header wird die Verbindung abgebrochen.
@@ -297,7 +297,7 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
 |---|---|
 | `tst_message.cpp` | Rundreise JSON (inkl. Umlaute/Emoji), alle 6 Typen + `gender`-Normalisierung, neue `messageId` je Nachricht, UTC-Format, 13 Arten ungültiger Eingaben (u. a. fehlende `messageId`, Version 1 und 3) – datengetrieben. |
 | `tst_framecodec.cpp` | Header-Format, Byte-für-Byte-Empfang, mehrere Frames in einem Stück, zu großer Header. |
-| `tst_network.cpp` | Echte Sockets: TCP in beide Richtungen, 5 schnelle Nachrichten, Trennen ohne Fehler, sofortiger Abbruch (`abort`), abgelehnte Verbindung, UDP-Broadcast an andere aber nicht an sich selbst, doppelt ankommender Broadcast (gleiche `messageId`) wird nur einmal gemeldet. |
+| `tst_network.cpp` | Echte Sockets: TCP in beide Richtungen, 5 schnelle Nachrichten, Trennen ohne Fehler, sofortiger Abbruch (`abort`), abgelehnte Verbindung, sofortiger Verbindungsfehler wird erst nach Rückgabe der ID gemeldet, UDP-Broadcast an andere aber nicht an sich selbst, doppelt ankommender Broadcast (gleiche `messageId`) wird nur einmal gemeldet. |
 | `tst_peermodel.cpp` | announce legt an / aktualisiert (keine Doppelzeile, kein unnötiges `dataChanged` bei unverändertem announce), `gender`, offline nach Timeout (100 ms), bye → offline, erneutes announce → wieder online, Ungelesen-Zähler (hochzählen, zurücksetzen, bleibt bei announce erhalten, unbekannter Peer ignoriert). |
 
 Die UDP-Tests **überspringen** sich (SKIP statt FAIL), wenn das System keinen Broadcast erlaubt –

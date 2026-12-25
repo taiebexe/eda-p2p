@@ -50,7 +50,10 @@ int TcpService::connectToPeer(const QString& host, quint16 port)
 {
     auto* socket = new QTcpSocket(this);
     const int id = registerSocket(socket);
-    socket->connectToHost(host, port);
+    // Erst im nächsten Durchlauf der Ereignisschleife verbinden: Ein Sofortfehler
+    // (z. B. "Network unreachable") käme sonst, bevor der Aufrufer die ID kennt.
+    QMetaObject::invokeMethod(socket, [socket, host, port] { socket->connectToHost(host, port); },
+                              Qt::QueuedConnection);
 
     // Timeout über Ereignisschleife statt waitForConnected() -> GUI friert nicht ein.
     QTimer::singleShot(ConnectTimeoutMs, this, [this, id, host, port] {

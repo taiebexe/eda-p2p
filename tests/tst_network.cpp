@@ -17,6 +17,7 @@ private slots:
     void tcpReportsDisconnect();
     void tcpAbortDisconnectsOnce();
     void tcpReportsRefusedConnection();
+    void tcpReportsErrorsOnlyAfterReturningId();
     void udpBroadcastReachesOthersButNotSelf();
     void udpIgnoresDuplicateDatagrams();
 };
@@ -110,6 +111,24 @@ void TestNetwork::tcpReportsRefusedConnection()
     QVERIFY(disconnected.wait(TcpService::ConnectTimeoutMs + 1000));
     QVERIFY(errors.count() >= 1);
     QCOMPARE(connected.count(), 0);
+}
+
+void TestNetwork::tcpReportsErrorsOnlyAfterReturningId()
+{
+    // Kommt ein Fehler noch während connectToPeer(), räumt der Aufrufer auf, bevor
+    // er die ID kennt, und merkt sich danach eine tote Verbindung.
+    TcpService client;
+    QSignalSpy errors(&client, &TcpService::errorOccurred);
+    QSignalSpy disconnected(&client, &TcpService::peerDisconnected);
+
+    // TCP an eine Multicast-Adresse lehnt das Betriebssystem sofort ab – wie
+    // "Network unreachable" bei ausgeschaltetem WLAN.
+    const int id = client.connectToPeer(QStringLiteral("224.0.0.1"), 9);
+    QCOMPARE(errors.count(), 0);
+    QCOMPARE(disconnected.count(), 0);
+
+    QTRY_COMPARE_WITH_TIMEOUT(disconnected.count(), 1, TcpService::ConnectTimeoutMs + 1000);
+    QCOMPARE(disconnected.at(0).at(0).toInt(), id);
 }
 
 void TestNetwork::udpBroadcastReachesOthersButNotSelf()
