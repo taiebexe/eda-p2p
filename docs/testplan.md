@@ -15,6 +15,8 @@ keinen Broadcast zulässt (siehe Fehlersuche). Die Begründung steht in der Ausg
 Profile werden pro TCP-Port gespeichert. Für einen frischen Test („erster Start“) vorher
 das gespeicherte Profil löschen: macOS `defaults delete de.th-koeln."EDA P2P"`,
 Windows Registry-Schlüssel `HKCU\Software\TH Koeln\EDA P2P` löschen.
+Der Verlauf liegt in `history-<TCP-Port>.sqlite` (Windows: `%APPDATA%\TH Koeln\EDA P2P`, macOS:
+`~/Library/Application Support/TH Koeln/EDA P2P`). Auch diese Datei löschen.
 
 | # | Schritt | Erwartet | ✓ |
 |---|---|---|---|
@@ -34,6 +36,9 @@ Windows Registry-Schlüssel `HKCU\Software\TH Koeln\EDA P2P` löschen.
 | 1.14 | In A links *An alle (Broadcast)* wählen. B schickt A zwei Direktnachrichten | In A steht neben Ben ein **oranges Badge „2“**. Die Nachrichten stehen trotzdem im Verlauf. | |
 | 1.15 | In A auf Ben klicken | Das Badge verschwindet. Weitere DMs von Ben, solange Ben gewählt ist, erzeugen **kein** Badge. | |
 | 1.16 | In A wieder *An alle* wählen, C schickt A eine DM, dann ein paar Sekunden warten | Badge „1“ neben C bleibt stehen (das announce alle 3 s setzt es nicht zurück) | |
+| 1.17 | A normal schließen und mit demselben Befehl neu starten | Die früheren Nachrichten stehen wieder im Verlauf, mit Zustellstatus, darunter „Verlauf geladen. …“ | |
+| 1.18 | C hart beenden, sofort in A eine DM an C, C neu starten, dann A neu starten | A zeigt die DM auch nach dem Neustart als „nicht zugestellt“ | |
+| 1.19 | Die Instanz aus 1.12 (Ausweich-Port) beenden und neu starten | Kein alter Verlauf; im Verlauf steht „… Profil und Verlauf werden nicht gespeichert.“ | |
 
 ## 2. Drei Instanzen auf zwei PCs
 

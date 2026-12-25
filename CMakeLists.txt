@@ -14,7 +14,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)   # echtes C++17, keine Compiler-Erweiterungen (gnu++17)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Quick)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Quick Sql)
 
 # Setzt Qt-Standards: AUTOMOC (moc läuft automatisch für Q_OBJECT-Klassen),
 # Ausgabeverzeichnisse und Qt-Policies passend zu Qt 6.5+.
@@ -60,11 +60,12 @@ qt_add_qml_module(eda-p2p
     SOURCES
         src/app/ChatController.h src/app/ChatController.cpp
         src/app/ChatLogModel.h   src/app/ChatLogModel.cpp
+        src/app/HistoryStore.h   src/app/HistoryStore.cpp
         src/app/PeerModel.h      src/app/PeerModel.cpp
         src/app/ProfileStore.h   src/app/ProfileStore.cpp
 )
 target_include_directories(eda-p2p PRIVATE src/app)
-target_link_libraries(eda-p2p PRIVATE p2pcore Qt6::Quick)
+target_link_libraries(eda-p2p PRIVATE p2pcore Qt6::Quick Qt6::Sql)
 
 set_target_properties(eda-p2p PROPERTIES
     # macOS: echtes .app-Bundle mit eigener Info.plist. Ab macOS 15 fragt das
@@ -100,4 +101,14 @@ if(BUILD_TESTING)
     eda_enable_warnings(tst_peermodel)
     add_test(NAME tst_peermodel COMMAND tst_peermodel)
     set_tests_properties(tst_peermodel PROPERTIES TIMEOUT 30)
+
+    # HistoryStore genauso: mit ChatLogModel (liefert den Eintragstyp) und SQLite.
+    qt_add_executable(tst_historystore tests/tst_historystore.cpp
+        src/app/HistoryStore.h src/app/HistoryStore.cpp
+        src/app/ChatLogModel.h src/app/ChatLogModel.cpp)
+    target_include_directories(tst_historystore PRIVATE src/app)
+    target_link_libraries(tst_historystore PRIVATE Qt6::Core Qt6::Qml Qt6::Sql Qt6::Test)
+    eda_enable_warnings(tst_historystore)
+    add_test(NAME tst_historystore COMMAND tst_historystore)
+    set_tests_properties(tst_historystore PROPERTIES TIMEOUT 30)
 endif()

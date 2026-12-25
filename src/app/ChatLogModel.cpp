@@ -12,7 +12,11 @@ QVariant ChatLogModel::data(const QModelIndex& index, int role) const
 
     const Entry& e = m_entries.at(index.row());
     switch (role) {
-    case TimeRole:        return e.timestamp.toLocalTime().toString("HH:mm");
+    case TimeRole: {
+        const QDateTime local = e.timestamp.toLocalTime();
+        // Der Verlauf reicht Tage zurück: Ältere Nachrichten zeigen deshalb auch das Datum.
+        return local.toString(local.date() == QDate::currentDate() ? "HH:mm" : "dd.MM. HH:mm");
+    }
     case SenderNameRole:  return e.senderName;
     case MessageTextRole: return e.text;
     case OutgoingRole:    return e.outgoing;

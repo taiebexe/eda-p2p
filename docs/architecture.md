@@ -17,6 +17,7 @@ und später Funktionen ergänzen, ohne Bestehendes umzubauen.
 | `ChatLogModel` | app | Chatverlauf als `QAbstractListModel` für die QML-ListView, inkl. Zustellstatus. |
 | `PeerModel` | app | Gefundene Peers (Schlüssel `senderId`) als Listenmodell inkl. `gender`, Ungelesen-Zähler und Offline-Timer (10 s). |
 | `ProfileStore` | app | `peerId`, Anzeigename, Status und Geschlecht mit `QSettings` speichern/laden (nur im Speicher bei Ausweich-Port). |
+| `HistoryStore` | app | Chatnachrichten in SQLite speichern (eine Datei pro TCP-Port) und beim Start laden. |
 | `ChatController` | app | Brücke zu QML: Properties (inkl. aktivem Ziel) + `Q_INVOKABLE`-Methoden; verdrahtet Services, announce, DMs mit Ack und Ungelesen-Badge. |
 | `main.cpp` | src | Kommandozeile, Controller erzeugen, QML laden. |
 
@@ -92,6 +93,5 @@ frische Verbindung aufbaut.
 | Feature | Wo es hingehört |
 |---|---|
 | Bilder | Neuer Typ `image` über **TCP** (Längenpräfix kann beliebige Größen bis 16 MiB). Per UDP ungeeignet: max. ~64 KB, Fragmentierung. |
-| Verlauf | Neue Klasse `HistoryStore`, verbunden mit den vorhandenen Signalen; speichert unter `QStandardPaths::AppDataLocation`. Kann `ChatLogModel` beim Start füllen. |
 
 Keine der Erweiterungen erfordert Änderungen an `UdpService`, `TcpService` oder am Außenformat.

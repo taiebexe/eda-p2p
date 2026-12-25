@@ -4,19 +4,20 @@ Plattformübergreifender LAN-Chat ohne zentralen Server, geschrieben in C++17 mi
 
 ![EDA P2P – Hauptfenster mit Peer-Liste, Broadcast- und Direktnachrichten](docs/screenshot.png)
 
-## Funktionen (Stand 15.12.2026)
+## Funktionen (Stand 25.12.2026)
 
 - **Automatische Peer-Suche:** Jede Instanz sendet alle 3 s ein `announce` per UDP-Broadcast. Nach 10 s ohne Rückmeldung oder sofort bei `bye` wird ein Peer als offline markiert.
 - **Öffentliches Profil:** Anzeigename, kurzer Status (max. 80 Zeichen) und Geschlecht (`male` / `female` / `other`) werden lokal mit `QSettings` gespeichert und überleben einen Neustart.
 - **Broadcast-Chat (UDP):** Nachrichten an alle im LAN werden über jede aktive IPv4-Netzwerkkarte gesendet. Eigene Pakete (`senderId`) und Duplikate (`messageId`) filtert der Empfänger heraus.
 - **Direktnachrichten (TCP):** Direktverbindungen mit 4-Byte-Längenpräfix, Empfangsbestätigung (`ack`) und Statusanzeige (*wird gesendet*, *zugestellt* oder *nicht zugestellt* nach 5 s).
+- **Verlauf:** Broadcast- und Direktnachrichten werden lokal in einer SQLite-Datei gespeichert (eine pro TCP-Port) und beim nächsten Start wieder angezeigt.
 - **Ungelesen-Badge:** Eingehende Direktnachrichten von nicht ausgewählten Peers zeigen ein oranges Badge mit der Anzahl in der Peer-Liste.
 - **Mehrere Instanzen auf einem PC:** Über verschiedene `--tcp-port`-Werte lassen sich beliebig viele Instanzen parallel testen.
-- **Tests:** 4 Qt-Test-Suiten für JSON-Protokoll, TCP-Framing, echte Sockets und Peer-Modell.
+- **Tests:** 5 Qt-Test-Suiten für JSON-Protokoll, TCP-Framing, echte Sockets, Peer-Modell und Verlauf.
 
 ## Voraussetzungen
 
-- Qt 6.5 oder neuer (getestet mit Qt 6.10 und 6.12; Komponenten *Qt Quick* und *Qt Network*)
+- Qt 6.5 oder neuer (getestet mit Qt 6.10 und 6.12; Komponenten *Qt Quick*, *Qt Network* und *Qt SQL*)
 - CMake >= 3.21 und Ninja (über den Qt-Installer unter *Developer and Designer Tools*)
 - Compiler: MSVC 2022 (Windows), Xcode Command Line Tools (macOS) oder GCC/Clang (Linux)
 
@@ -98,7 +99,7 @@ Alle Geräte müssen im selben Netzwerk sein. Weil Uni-WLANs wie eduroam Broadca
 |---|---|---|
 | `-n, --name` | Benutzername | Anzeigename beim ersten Start; danach zählt das gespeicherte Profil |
 | `-u, --udp-port` | `45454` | Gemeinsamer Broadcast-Kanal (muss bei allen Instanzen gleich sein) |
-| `-t, --tcp-port` | `45455` | Eigener Port für DMs (pro Rechner eindeutig; belegt -> automatischer Ausweich-Port). Profile werden pro TCP-Port gespeichert |
+| `-t, --tcp-port` | `45455` | Eigener Port für DMs (pro Rechner eindeutig; belegt -> automatischer Ausweich-Port). Profil und Verlauf werden pro TCP-Port gespeichert |
 
 **Kurzer Ablauf mit 3 Instanzen (2 Rechner):**
 
@@ -112,15 +113,15 @@ Bei Firewall- oder WLAN-Problemen (macOS-Dialog *Lokales Netzwerk*, Windows-Netz
 ## Projektstruktur
 
 ```
-CMakeLists.txt        Targets: Bibliothek p2pcore, App eda-p2p und 4 Testprogramme
+CMakeLists.txt        Targets: Bibliothek p2pcore, App eda-p2p und 5 Testprogramme
 CMakePresets.json     Gemeinsame Build-Konfiguration über QTDIR
 packaging/            macOS Info.plist (Bundle-ID und Hinweis für Lokales Netzwerk)
 qml/Main.qml          QML-Oberfläche (adaptiver Hell-/Dunkelmodus)
 src/main.cpp          Einstiegspunkt, Kommandozeile, Start von Controller und QML-Engine
 src/core/             Message (JSON-Protokoll v2), FrameCodec (4-Byte-TCP-Framing)
 src/network/          UdpService, TcpService – reine Netzwerkschicht ohne GUI
-src/app/              ChatController, ChatLogModel, PeerModel, ProfileStore
-tests/                Qt-Test-Programme (tst_message, tst_framecodec, tst_network, tst_peermodel)
+src/app/              ChatController, ChatLogModel, PeerModel, ProfileStore, HistoryStore
+tests/                Qt-Test-Programme (tst_message, tst_framecodec, tst_network, tst_peermodel, tst_historystore)
 docs/                 Protokoll, Architektur, Code-Erklärung, Testplan, Präsentation, Screenshot
 ```
 

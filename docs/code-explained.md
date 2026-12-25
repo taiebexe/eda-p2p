@@ -144,7 +144,8 @@ Der Chatverlauf als Listenmodell für QML.
   statt dass die View pollt.
 - Ohne `beginInsertRows`/`endInsertRows` bemerkt die ListView neue Zeilen nicht (oder stürzt ab).
 - Rolle heißt `messageText` statt `text`, weil `Label` schon eine Eigenschaft `text` hat.
-- Hier kann später der Verlauf (`HistoryStore`) beim Start alte Nachrichten einfüllen.
+- Beim Start füllt der Controller zuerst die gespeicherten Nachrichten aus `HistoryStore` ein.
+- `time` zeigt bei Nachrichten von früheren Tagen auch das Datum (`dd.MM. HH:mm`).
 
 ---
 
@@ -187,15 +188,39 @@ Alle per `announce` gefundenen Peers, als Listenmodell für die Peer-Liste links
 
 ---
 
-## 8. `src/app/ChatController.h` / `ChatController.cpp`
+## 8. `src/app/HistoryStore.h` / `HistoryStore.cpp`
+
+Der Verlauf in einer SQLite-Datei: speichern, Zustellstatus nachtragen, beim Start laden.
+
+- Kein QObject, nur eine kleine Klasse um `QSqlDatabase` (Qt SQL, Treiber `QSQLITE`).
+- Eine Datei pro TCP-Port (`history-<Port>.sqlite`) unter `QStandardPaths::AppDataLocation`, wie beim Profil.
+  Mit Ausweich-Port wird nichts gespeichert.
+- Eine Tabelle `messages` mit `messageId` als Primärschlüssel. Systemmeldungen werden nicht gespeichert.
+- `open()` legt Datei und Tabelle an, `add()` speichert, `setDelivery()` trägt den Zustellstatus nach,
+  `load()` liefert alle Nachrichten.
+
+**Was du hier verstehen musst**
+- Werte werden über Platzhalter (`?`) eingesetzt, nie in den SQL-Text geklebt. So kann eine Nachricht
+  aus dem Netz keine SQL-Befehle einschleusen.
+- Sortiert wird nach `rowid` (Reihenfolge des Speicherns), nicht nach Zeitstempel: Die Uhr des
+  Absenders kann falsch gehen.
+- War eine DM beim Beenden noch auf *wird gesendet*, liefert `load()` sie als *nicht zugestellt*.
+- Lässt sich die Datei nicht öffnen, meldet die App das im Verlauf und läuft ohne Speichern weiter.
+- Geschrieben wird direkt im GUI-Thread. Für einzelne Chatnachrichten ist das schnell genug.
+
+---
+
+## 9. `src/app/ChatController.h` / `ChatController.cpp`
 
 Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
 
-- Erzeugt die eigene `QUuid`, besitzt `UdpService`, `TcpService`, `ChatLogModel`, `PeerModel`, `ProfileStore`.
+- Erzeugt die eigene `QUuid`, besitzt `UdpService`, `TcpService`, `ChatLogModel`, `PeerModel`, `ProfileStore`, `HistoryStore`.
 - `Q_PROPERTY`s: `displayName`, `status`, `gender`, `udpPort`, `tcpPort`, `activePeerId`, `activePeerName`, `localAddresses`, `peers`, `chatLog`.
 - `Q_INVOKABLE`: `saveProfile`, `setActivePeer(peerId)`, `sendMessage(text)`.
 - `start()`: öffnet **zuerst** den TCP-Port (belegt → Port 0), lädt dann `ProfileStore` passend zum echten Port, setzt `m_ownId` in `UdpService`, öffnet UDP, sendet sofort `announce`, dann alle 3 s per `QTimer`.
 - Bei `announce` mit geänderter IP oder geändertem TCP-Port bricht der Controller eine alte TCP-Verbindung zu diesem Peer sofort ab, damit die nächste DM die neue Adresse nutzt.
+- `openHistory()`: läuft in `start()` vor den Startmeldungen und füllt `ChatLogModel` mit dem gespeicherten Verlauf.
+- Jede Chatnachricht läuft über `addMessage()` (anzeigen und speichern), jede Statusänderung über `setDelivery()`.
 - `saveProfile()`: speichern, `profileChanged`, **sofort** `announce`.
 - `setActivePeer()`: merkt sich das Ziel (`""` = Broadcast) und setzt das Ungelesen-Badge auf 0. Benennt sich der gewählte Peer per `announce` um, meldet der Controller `activePeerChanged`, sodass auch die Eingabezeile sofort den neuen Namen zeigt.
 - `sendMessage()`: ruft je nach aktivem Ziel `sendBroadcast()` (UDP) oder `sendDirect()` (TCP) auf.
@@ -219,11 +244,11 @@ Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
 
 ---
 
-## 9. `src/main.cpp`
+## 10. `src/main.cpp`
 
 Startpunkt.
 
-- Setzt Organisation + App-Name (bestimmt, wo `QSettings` speichert).
+- Setzt Organisation + App-Name (bestimmt, wo `QSettings` und der Verlauf gespeichert werden).
 - `QCommandLineParser` liest `--name` (Standard: Benutzername aus `USER`/`USERNAME`), `--udp-port`,
   `--tcp-port` (mit `--help`).
 - Erzeugt `ChatController`, ruft `start()`.
@@ -239,7 +264,7 @@ Startpunkt.
 
 ---
 
-## 10. `qml/Main.qml`
+## 11. `qml/Main.qml`
 
 Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0 `qmllint`-Warnungen).
 
@@ -272,11 +297,12 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
 
 ---
 
-## 11. `CMakeLists.txt` und `CMakePresets.json`
+## 12. `CMakeLists.txt` und `CMakePresets.json`
 
 - `p2pcore` (statische Bibliothek) ← `eda-p2p` (App) und `tst_*` (Tests).
 - `tst_peermodel` kompiliert `PeerModel.cpp` direkt mit (es liegt in `src/app`, nicht in `p2pcore`) und
   linkt `Qt6::Qml` nur für den Header von `QML_ELEMENT` – keine Grafik nötig.
+- `tst_historystore` kompiliert genauso `HistoryStore.cpp` und `ChatLogModel.cpp` mit und linkt `Qt6::Sql`.
 - `qt_standard_project_setup(REQUIRES 6.5)` schaltet AUTOMOC ein und setzt Qt-6-Standards.
 - `qt_add_qml_module` packt `Main.qml` + C++-Typen mit `QML_ELEMENT` in das Modul `EdaP2P`.
 - Presets: eine gemeinsame Konfiguration für Visual Studio, Qt Creator und die Kommandozeile.
@@ -291,7 +317,7 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
 
 ---
 
-## 12. Tests
+## 13. Tests
 
 | Datei | Prüft |
 |---|---|
@@ -299,6 +325,7 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
 | `tst_framecodec.cpp` | Header-Format, Byte-für-Byte-Empfang, mehrere Frames in einem Stück, zu großer Header. |
 | `tst_network.cpp` | Echte Sockets: TCP in beide Richtungen, 5 schnelle Nachrichten, Trennen ohne Fehler, sofortiger Abbruch (`abort`), abgelehnte Verbindung, sofortiger Verbindungsfehler wird erst nach Rückgabe der ID gemeldet, UDP-Broadcast an andere aber nicht an sich selbst, doppelt ankommender Broadcast (gleiche `messageId`) wird nur einmal gemeldet. |
 | `tst_peermodel.cpp` | announce legt an / aktualisiert (keine Doppelzeile, kein unnötiges `dataChanged` bei unverändertem announce), `gender`, offline nach Timeout (100 ms), bye → offline, erneutes announce → wieder online, Ungelesen-Zähler (hochzählen, zurücksetzen, bleibt bei announce erhalten, unbekannter Peer ignoriert). |
+| `tst_historystore.cpp` | Nachrichten überstehen Schließen und Öffnen (inkl. Umlaute, Emoji, SQL-artiger Text), „wird gesendet“ → „nicht zugestellt“, keine doppelte `messageId`, leere Felder, Reihenfolge, kaputte Datei, Datum bei älteren Nachrichten. |
 
 Die UDP-Tests **überspringen** sich (SKIP statt FAIL), wenn das System keinen Broadcast erlaubt –
 etwa ohne Netzwerk oder wenn eine Firewall ihn blockiert.

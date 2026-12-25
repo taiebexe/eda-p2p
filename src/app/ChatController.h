@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChatLogModel.h"
+#include "HistoryStore.h"
 #include "PeerModel.h"
 #include "ProfileStore.h"
 #include "core/Message.h"
@@ -73,6 +74,10 @@ private:
     bool sendBroadcast(const QString& text);
     bool sendDirect(const QUuid& peerId, const QString& text);
     void sendAnnounce();
+    void openHistory(quint16 tcpPort);
+    // Jede Chatnachricht läuft hier durch: anzeigen und speichern (Systemmeldungen nicht).
+    int addMessage(const QUuid& messageId, const ChatLogModel::Entry& entry);
+    void setDelivery(int row, const QUuid& messageId, ChatLogModel::Delivery delivery);
 
     void onUdpMessage(const Message& message, const QHostAddress& from);
     void onTcpConnected(int connectionId);
@@ -86,6 +91,7 @@ private:
     quint16 m_requestedUdpPort;
     quint16 m_requestedTcpPort;
     ProfileStore m_profile;
+    HistoryStore m_history;
 
     UdpService* m_udp;
     TcpService* m_tcp;

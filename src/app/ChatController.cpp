@@ -3,8 +3,10 @@
 #include "network/TcpService.h"
 #include "network/UdpService.h"
 
+#include <QDir>
 #include <QHostAddress>
 #include <QNetworkInterface>
+#include <QStandardPaths>
 #include <QStringList>
 
 ChatController::ChatController(const QString& defaultName, quint16 udpPort, quint16 tcpPort,
@@ -48,6 +50,10 @@ void ChatController::start()
     m_udp->setOwnId(m_ownId);
     emit profileChanged();
 
+    // Vor den Startmeldungen laden, damit diese unter dem alten Verlauf stehen.
+    if (persistent)
+        openHistory(m_tcp->serverPort());
+
     if (m_udp->start(m_requestedUdpPort)) {
         QStringList targets;
         for (const QHostAddress& addr : UdpService::broadcastAddresses())
@@ -59,13 +65,30 @@ void ChatController::start()
     }
 
     if (usedFallbackPort)
-        logSystem(tr("Ausweich-Port gewählt."));
+        logSystem(tr("Ausweich-Port gewählt: Profil und Verlauf werden nicht gespeichert."));
     if (m_tcp->serverPort() != 0)
         logSystem(tr("Warte auf TCP-Verbindungen auf Port %1.").arg(m_tcp->serverPort()));
     emit portsChanged();
 
     sendAnnounce();
     m_announceTimer.start();
+}
+
+void ChatController::openHistory(quint16 tcpPort)
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(dir);
+    // Wie beim Profil eine Datei pro TCP-Port, damit sich zwei Instanzen nicht mischen.
+    if (!m_history.open(QStringLiteral("%1/history-%2.sqlite").arg(dir).arg(tcpPort))) {
+        logSystem(tr("Verlauf wird nicht gespeichert: %1").arg(m_history.errorString()));
+        return;
+    }
+
+    const QList<ChatLogModel::Entry> entries = m_history.load();
+    for (const ChatLogModel::Entry& entry : entries)
+        m_chatLog.append(entry);
+    if (!entries.isEmpty())
+        logSystem(tr("Verlauf geladen. Gespeicherte Nachrichten: %1").arg(entries.size()));
 }
 
 int ChatController::udpPort() const { return m_udp->port(); }
@@ -127,7 +150,8 @@ bool ChatController::sendBroadcast(const QString& text)
         return false;
 
     // Eigene Nachricht direkt eintragen, da UdpService das eigene Echo verwirft.
-    m_chatLog.append({msg.timestamp, displayName(), text, ChatLogModel::Channel::Broadcast, true});
+    addMessage(msg.messageId,
+               {msg.timestamp, displayName(), text, ChatLogModel::Channel::Broadcast, true});
     return true;
 }
 
@@ -138,9 +162,10 @@ bool ChatController::sendDirect(const QUuid& peerId, const QString& text)
         return false;
 
     const Message dm = Message::makeDm(m_ownId, displayName(), text);
-    const int row = m_chatLog.append({dm.timestamp, tr("%1 → %2").arg(displayName(), peer.name),
-                                      text, ChatLogModel::Channel::Direct, true,
-                                      ChatLogModel::Delivery::Pending});
+    const int row = addMessage(dm.messageId, {dm.timestamp,
+                                              tr("%1 → %2").arg(displayName(), peer.name), text,
+                                              ChatLogModel::Channel::Direct, true,
+                                              ChatLogModel::Delivery::Pending});
 
     int connId = m_connectionByPeer.value(peer.id, 0);
     if (connId == 0) {
@@ -155,7 +180,7 @@ bool ChatController::sendDirect(const QUuid& peerId, const QString& text)
     QTimer::singleShot(AckTimeoutMs, this, [this, id = dm.messageId] {
         if (const auto it = m_pending.find(id); it != m_pending.end()) {
             const int deadConn = it->connectionId;
-            m_chatLog.setDelivery(it->logRow, ChatLogModel::Delivery::Failed);
+            setDelivery(it->logRow, id, ChatLogModel::Delivery::Failed);
             m_pending.erase(it);
             // Verbindung abbrechen, damit nach einem Netzabbruch die nächste DM neu verbindet.
             m_tcp->disconnectPeer(deadConn, /*abort=*/true);
@@ -203,8 +228,8 @@ void ChatController::onUdpMessage(const Message& message, const QHostAddress& fr
     } else if (message.type == MessageType::Bye) {
         m_peers.setOffline(message.senderId);
     } else if (message.type == MessageType::Text) {
-        m_chatLog.append({message.timestamp, message.senderName, message.text(),
-                          ChatLogModel::Channel::Broadcast, false});
+        addMessage(message.messageId, {message.timestamp, message.senderName, message.text(),
+                                       ChatLogModel::Channel::Broadcast, false});
     }
 }
 
@@ -223,7 +248,7 @@ void ChatController::onTcpDisconnected(int connectionId)
 
     for (auto it = m_pending.begin(); it != m_pending.end();) {
         if (it->connectionId == connectionId) {
-            m_chatLog.setDelivery(it->logRow, ChatLogModel::Delivery::Failed);
+            setDelivery(it->logRow, it.key(), ChatLogModel::Delivery::Failed);
             it = m_pending.erase(it);
         } else {
             ++it;
@@ -241,17 +266,32 @@ void ChatController::onTcpMessage(int connectionId, const Message& message)
         if (!m_connectionByPeer.contains(message.senderId))
             m_connectionByPeer.insert(message.senderId, connectionId);
     } else if (message.type == MessageType::Dm) {
-        m_chatLog.append({message.timestamp, message.senderName, message.text(),
-                          ChatLogModel::Channel::Direct, false});
+        addMessage(message.messageId, {message.timestamp, message.senderName, message.text(),
+                                       ChatLogModel::Channel::Direct, false});
         if (message.senderId != m_activePeer)
             m_peers.addUnread(message.senderId);
         m_tcp->send(connectionId, Message::makeAck(m_ownId, displayName(), message.messageId));
     } else if (message.type == MessageType::Ack) {
         if (const auto it = m_pending.find(message.ackedId()); it != m_pending.end()) {
-            m_chatLog.setDelivery(it->logRow, ChatLogModel::Delivery::Delivered);
+            setDelivery(it->logRow, it.key(), ChatLogModel::Delivery::Delivered);
             m_pending.erase(it);
         }
     }
+}
+
+int ChatController::addMessage(const QUuid& messageId, const ChatLogModel::Entry& entry)
+{
+    const int row = m_chatLog.append(entry);
+    if (!m_history.add(messageId, entry))
+        logSystem(tr("Verlauf: Speichern fehlgeschlagen: %1").arg(m_history.errorString()));
+    return row;
+}
+
+void ChatController::setDelivery(int row, const QUuid& messageId, ChatLogModel::Delivery delivery)
+{
+    m_chatLog.setDelivery(row, delivery);
+    if (!m_history.setDelivery(messageId, delivery))
+        logSystem(tr("Verlauf: Speichern fehlgeschlagen: %1").arg(m_history.errorString()));
 }
 
 void ChatController::logSystem(const QString& text)

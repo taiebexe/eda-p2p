@@ -24,7 +24,7 @@ int main(int argc, char* argv[])
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName("EDA P2P");
     QGuiApplication::setApplicationVersion("0.2");
-    // Legen den Speicherort für QSettings (ProfileStore) fest.
+    // Legen den Speicherort für QSettings (ProfileStore) und den Verlauf (HistoryStore) fest.
     QGuiApplication::setOrganizationName("TH Koeln");
     QGuiApplication::setOrganizationDomain("th-koeln.de");
 
