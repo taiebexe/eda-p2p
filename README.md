@@ -11,9 +11,10 @@ Plattformübergreifender LAN-Chat ohne zentralen Server, geschrieben in C++17 mi
 - **Broadcast-Chat (UDP):** Nachrichten an alle im LAN werden über jede aktive IPv4-Netzwerkkarte gesendet. Eigene Pakete (`senderId`) und Duplikate (`messageId`) filtert der Empfänger heraus.
 - **Direktnachrichten (TCP):** Direktverbindungen mit 4-Byte-Längenpräfix, Empfangsbestätigung (`ack`) und Statusanzeige (*wird gesendet*, *zugestellt* oder *nicht zugestellt* nach 5 s).
 - **Verlauf:** Broadcast- und Direktnachrichten werden lokal in einer SQLite-Datei gespeichert (eine pro TCP-Port) und beim nächsten Start wieder angezeigt.
+- **Suche:** Das Feld über dem Verlauf zeigt nur Nachrichten, deren Text oder Absender den Suchbegriff enthält, unabhängig von Groß- und Kleinschreibung. `Strg+F` (macOS: `Cmd+F`) springt hinein, `Esc` beendet die Suche.
 - **Ungelesen-Badge:** Eingehende Direktnachrichten von nicht ausgewählten Peers zeigen ein oranges Badge mit der Anzahl in der Peer-Liste.
 - **Mehrere Instanzen auf einem PC:** Über verschiedene `--tcp-port`-Werte lassen sich beliebig viele Instanzen parallel testen.
-- **Tests:** 5 Qt-Test-Suiten für JSON-Protokoll, TCP-Framing, echte Sockets, Peer-Modell und Verlauf.
+- **Tests:** 6 Qt-Test-Suiten für JSON-Protokoll, TCP-Framing, echte Sockets, Peer-Modell, Verlauf und Suche.
 
 ## Voraussetzungen
 
@@ -113,15 +114,15 @@ Bei Firewall- oder WLAN-Problemen (macOS-Dialog *Lokales Netzwerk*, Windows-Netz
 ## Projektstruktur
 
 ```
-CMakeLists.txt        Targets: Bibliothek p2pcore, App eda-p2p und 5 Testprogramme
+CMakeLists.txt        Targets: Bibliothek p2pcore, App eda-p2p und 6 Testprogramme
 CMakePresets.json     Gemeinsame Build-Konfiguration über QTDIR
 packaging/            macOS Info.plist (Bundle-ID und Hinweis für Lokales Netzwerk)
 qml/Main.qml          QML-Oberfläche (adaptiver Hell-/Dunkelmodus)
 src/main.cpp          Einstiegspunkt, Kommandozeile, Start von Controller und QML-Engine
 src/core/             Message (JSON-Protokoll v2), FrameCodec (4-Byte-TCP-Framing)
 src/network/          UdpService, TcpService – reine Netzwerkschicht ohne GUI
-src/app/              ChatController, ChatLogModel, PeerModel, ProfileStore, HistoryStore
-tests/                Qt-Test-Programme (tst_message, tst_framecodec, tst_network, tst_peermodel, tst_historystore)
+src/app/              ChatController, ChatLogModel, PeerModel, ProfileStore, HistoryStore, ChatSearchModel
+tests/                Qt-Test-Programme (tst_message, tst_framecodec, tst_network, tst_peermodel, tst_historystore, tst_chatsearch)
 docs/                 Protokoll, Architektur, Code-Erklärung, Testplan, Präsentation, Screenshot
 ```
 

@@ -39,6 +39,9 @@ Der Verlauf liegt in `history-<TCP-Port>.sqlite` (Windows: `%APPDATA%\TH Koeln\E
 | 1.17 | A normal schließen und mit demselben Befehl neu starten | Die früheren Nachrichten stehen wieder im Verlauf, mit Zustellstatus, darunter „Verlauf geladen. …“ | |
 | 1.18 | C hart beenden, sofort in A eine DM an C, C neu starten, dann A neu starten | A zeigt die DM auch nach dem Neustart als „nicht zugestellt“ | |
 | 1.19 | Die Instanz aus 1.12 (Ausweich-Port) beenden und neu starten | Kein alter Verlauf; im Verlauf steht „… Profil und Verlauf werden nicht gespeichert.“ | |
+| 1.20 | In A eine Nachricht mit „Mensa“ senden, dann im Feld über dem Verlauf „mensa“ eingeben | Nur passende Nachrichten, keine Systemmeldungen, rechts im Feld die Zahl der Treffer | |
+| 1.21 | `Esc` drücken, dann `Strg+F` (macOS: `Cmd+F`) und „ben“ eingeben | Nach `Esc` ist der ganze Verlauf wieder da; die Suche zeigt Nachrichten von und an Ben | |
+| 1.22 | Während die Suche aktiv ist, selbst eine Nachricht senden | Die Suche wird beendet, die eigene Nachricht ist zu sehen | |
 
 ## 2. Drei Instanzen auf zwei PCs
 

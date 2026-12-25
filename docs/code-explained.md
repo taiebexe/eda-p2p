@@ -210,12 +210,31 @@ Der Verlauf in einer SQLite-Datei: speichern, Zustellstatus nachtragen, beim Sta
 
 ---
 
-## 9. `src/app/ChatController.h` / `ChatController.cpp`
+## 9. `src/app/ChatSearchModel.h` / `ChatSearchModel.cpp`
+
+Die Suche: eine gefilterte Sicht auf den Verlauf.
+
+- Erbt von `QSortFilterProxyModel`. Quelle ist das `ChatLogModel`, die ListView zeigt das Such-Modell.
+- Property `query`: der Suchbegriff aus dem Feld in `Main.qml`, ohne Leerzeichen am Rand.
+- `filterAcceptsRow()` entscheidet je Zeile: ohne Suchbegriff alles, sonst nur Chatnachrichten, deren Text
+  oder Absender den Begriff enthält. Systemmeldungen sind beim Suchen ausgeblendet.
+- `setFilterFixedString()` stößt das erneute Filtern an.
+
+**Was du hier verstehen musst**
+- Ein Proxy-Modell kopiert keine Daten. Es reicht nur die passenden Zeilen der Quelle durch, auch neue
+  Nachrichten und Änderungen am Zustellstatus.
+- Gesucht wird im Speicher, nicht in SQLite: Beim Start ist ohnehin alles geladen, und `LIKE` in SQLite
+  ignoriert Groß- und Kleinschreibung nur bei ASCII, also nicht bei „Ä“ und „ä“.
+- Ohne geöffnete Verlaufsdatei (Ausweich-Port) funktioniert die Suche genauso.
+
+---
+
+## 10. `src/app/ChatController.h` / `ChatController.cpp`
 
 Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
 
-- Erzeugt die eigene `QUuid`, besitzt `UdpService`, `TcpService`, `ChatLogModel`, `PeerModel`, `ProfileStore`, `HistoryStore`.
-- `Q_PROPERTY`s: `displayName`, `status`, `gender`, `udpPort`, `tcpPort`, `activePeerId`, `activePeerName`, `localAddresses`, `peers`, `chatLog`.
+- Erzeugt die eigene `QUuid`, besitzt `UdpService`, `TcpService`, `ChatLogModel`, `ChatSearchModel`, `PeerModel`, `ProfileStore`, `HistoryStore`.
+- `Q_PROPERTY`s: `displayName`, `status`, `gender`, `udpPort`, `tcpPort`, `activePeerId`, `activePeerName`, `localAddresses`, `peers`, `chatSearch`.
 - `Q_INVOKABLE`: `saveProfile`, `setActivePeer(peerId)`, `sendMessage(text)`.
 - `start()`: öffnet **zuerst** den TCP-Port (belegt → Port 0), lädt dann `ProfileStore` passend zum echten Port, setzt `m_ownId` in `UdpService`, öffnet UDP, sendet sofort `announce`, dann alle 3 s per `QTimer`.
 - Bei `announce` mit geänderter IP oder geändertem TCP-Port bricht der Controller eine alte TCP-Verbindung zu diesem Peer sofort ab, damit die nächste DM die neue Adresse nutzt.
@@ -244,7 +263,7 @@ Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
 
 ---
 
-## 10. `src/main.cpp`
+## 11. `src/main.cpp`
 
 Startpunkt.
 
@@ -264,7 +283,7 @@ Startpunkt.
 
 ---
 
-## 11. `qml/Main.qml`
+## 12. `qml/Main.qml`
 
 Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0 `qmllint`-Warnungen).
 
@@ -275,7 +294,9 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
   `PeerModel` (Initialen-Avatar mit grünem/grauem Online-Punkt, Name, `gender`-Kapsel, oranges Ungelesen-Badge, Status) und unten das eigene Profil mit *Profil …*; rechts Gesprächskopf inkl. IP-/Port-Badges, Verlauf und eine einheitliche Eingabeleiste.
 - Farbpalette passt sich automatisch an den Hell- und Dunkelmodus des Betriebssystems an (`isDark` über `Material.background.hslLightness`).
 - Ziel: Klick auf einen Peer ruft `controller.setActivePeer(peerId)` auf, *An alle (Broadcast)* übergibt `""`.
-  `send()` ruft einfach `controller.sendMessage(messageInput.text)` auf.
+  `send()` ruft `controller.sendMessage(messageInput.text)` auf.
+- Suchfeld über dem Verlauf: Jede Eingabe setzt `controller.chatSearch.query`. `Strg+F` springt hinein,
+  `Esc` oder „×“ leeren es. Auch `send()` leert es, damit die eigene Nachricht sichtbar ist.
 - Profil-Dialog: `Dialog` mit drei Feldern (Name, Status, Geschlecht); `onAboutToShow` füllt die aktuellen Werte ein,
   *Save* ist nur aktiv, wenn ein Name eingetragen ist; *Cancel* verwirft Änderungen.
 - Eigene DMs zeigen rechts unten neben der Uhrzeit den Zustellstatus (`✓ zugestellt`, **rot** bei `! nicht zugestellt`).
@@ -297,12 +318,13 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
 
 ---
 
-## 12. `CMakeLists.txt` und `CMakePresets.json`
+## 13. `CMakeLists.txt` und `CMakePresets.json`
 
 - `p2pcore` (statische Bibliothek) ← `eda-p2p` (App) und `tst_*` (Tests).
 - `tst_peermodel` kompiliert `PeerModel.cpp` direkt mit (es liegt in `src/app`, nicht in `p2pcore`) und
   linkt `Qt6::Qml` nur für den Header von `QML_ELEMENT` – keine Grafik nötig.
 - `tst_historystore` kompiliert genauso `HistoryStore.cpp` und `ChatLogModel.cpp` mit und linkt `Qt6::Sql`.
+- `tst_chatsearch` kompiliert `ChatSearchModel.cpp` und `ChatLogModel.cpp` mit.
 - `qt_standard_project_setup(REQUIRES 6.5)` schaltet AUTOMOC ein und setzt Qt-6-Standards.
 - `qt_add_qml_module` packt `Main.qml` + C++-Typen mit `QML_ELEMENT` in das Modul `EdaP2P`.
 - Presets: eine gemeinsame Konfiguration für Visual Studio, Qt Creator und die Kommandozeile.
@@ -317,7 +339,7 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
 
 ---
 
-## 13. Tests
+## 14. Tests
 
 | Datei | Prüft |
 |---|---|
@@ -326,6 +348,7 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
 | `tst_network.cpp` | Echte Sockets: TCP in beide Richtungen, 5 schnelle Nachrichten, Trennen ohne Fehler, sofortiger Abbruch (`abort`), abgelehnte Verbindung, sofortiger Verbindungsfehler wird erst nach Rückgabe der ID gemeldet, UDP-Broadcast an andere aber nicht an sich selbst, doppelt ankommender Broadcast (gleiche `messageId`) wird nur einmal gemeldet. |
 | `tst_peermodel.cpp` | announce legt an / aktualisiert (keine Doppelzeile, kein unnötiges `dataChanged` bei unverändertem announce), `gender`, offline nach Timeout (100 ms), bye → offline, erneutes announce → wieder online, Ungelesen-Zähler (hochzählen, zurücksetzen, bleibt bei announce erhalten, unbekannter Peer ignoriert). |
 | `tst_historystore.cpp` | Nachrichten überstehen Schließen und Öffnen (inkl. Umlaute, Emoji, SQL-artiger Text), „wird gesendet“ → „nicht zugestellt“, keine doppelte `messageId`, leere Felder, Reihenfolge, kaputte Datei, Datum bei älteren Nachrichten. |
+| `tst_chatsearch.cpp` | Suche ohne Rücksicht auf Groß-/Kleinschreibung (auch Umlaute), Absender und Empfänger, ausgeblendete Systemmeldungen, Leerzeichen am Rand, neue Nachrichten und Zustellstatus bei aktiver Suche. |
 
 Die UDP-Tests **überspringen** sich (SKIP statt FAIL), wenn das System keinen Broadcast erlaubt –
 etwa ohne Netzwerk oder wenn eine Firewall ihn blockiert.

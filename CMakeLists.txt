@@ -60,6 +60,7 @@ qt_add_qml_module(eda-p2p
     SOURCES
         src/app/ChatController.h src/app/ChatController.cpp
         src/app/ChatLogModel.h   src/app/ChatLogModel.cpp
+        src/app/ChatSearchModel.h src/app/ChatSearchModel.cpp
         src/app/HistoryStore.h   src/app/HistoryStore.cpp
         src/app/PeerModel.h      src/app/PeerModel.cpp
         src/app/ProfileStore.h   src/app/ProfileStore.cpp
@@ -111,4 +112,14 @@ if(BUILD_TESTING)
     eda_enable_warnings(tst_historystore)
     add_test(NAME tst_historystore COMMAND tst_historystore)
     set_tests_properties(tst_historystore PROPERTIES TIMEOUT 30)
+
+    # Die Suche ebenso: ChatSearchModel mit dem ChatLogModel als Quelle.
+    qt_add_executable(tst_chatsearch tests/tst_chatsearch.cpp
+        src/app/ChatSearchModel.h src/app/ChatSearchModel.cpp
+        src/app/ChatLogModel.h src/app/ChatLogModel.cpp)
+    target_include_directories(tst_chatsearch PRIVATE src/app)
+    target_link_libraries(tst_chatsearch PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
+    eda_enable_warnings(tst_chatsearch)
+    add_test(NAME tst_chatsearch COMMAND tst_chatsearch)
+    set_tests_properties(tst_chatsearch PROPERTIES TIMEOUT 30)
 endif()

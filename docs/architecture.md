@@ -15,6 +15,7 @@ und später Funktionen ergänzen, ohne Bestehendes umzubauen.
 | `UdpService` | network | UDP-Port binden, Broadcast senden, empfangen, eigene Nachrichten (UUID) und Duplikate (messageId) verwerfen. |
 | `TcpService` | network | Server (eingehend) + Client (ausgehend), verwaltet Verbindungen über int-IDs inkl. eigenem `FrameCodec`-Puffer, Timeout und Fehlerbehandlung. |
 | `ChatLogModel` | app | Chatverlauf als `QAbstractListModel` für die QML-ListView, inkl. Zustellstatus. |
+| `ChatSearchModel` | app | Gefilterte Sicht auf das `ChatLogModel` für die Suche (`QSortFilterProxyModel`). |
 | `PeerModel` | app | Gefundene Peers (Schlüssel `senderId`) als Listenmodell inkl. `gender`, Ungelesen-Zähler und Offline-Timer (10 s). |
 | `ProfileStore` | app | `peerId`, Anzeigename, Status und Geschlecht mit `QSettings` speichern/laden (nur im Speicher bei Ausweich-Port). |
 | `HistoryStore` | app | Chatnachrichten in SQLite speichern (eine Datei pro TCP-Port) und beim Start laden. |

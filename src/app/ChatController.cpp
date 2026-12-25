@@ -18,6 +18,8 @@ ChatController::ChatController(const QString& defaultName, quint16 udpPort, quin
     , m_udp(new UdpService({}, this))
     , m_tcp(new TcpService(this))
 {
+    m_chatSearch.setSourceModel(&m_chatLog);
+
     connect(m_udp, &UdpService::messageReceived, this, &ChatController::onUdpMessage);
     connect(m_udp, &UdpService::errorOccurred, this, &ChatController::logSystem);
 

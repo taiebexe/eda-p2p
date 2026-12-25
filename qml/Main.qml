@@ -42,8 +42,10 @@ ApplicationWindow {
     Material.accent: isDirect ? Material.DeepOrange : Material.Teal
 
     function send() {
-        if (controller.sendMessage(messageInput.text))
+        if (controller.sendMessage(messageInput.text)) {
             messageInput.clear()
+            searchInput.clear()  // Sonst wäre die eigene Nachricht vielleicht ausgeblendet.
+        }
     }
 
     function selectTarget(peerId) {
@@ -54,6 +56,14 @@ ApplicationWindow {
     function initialOf(name) {
         const s = name.trim()
         return s.length > 0 ? s.charAt(0).toUpperCase() : "?"
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Find]  // Strg+F bzw. Cmd+F
+        onActivated: {
+            searchInput.forceActiveFocus()
+            searchInput.selectAll()
+        }
     }
 
     // Kompaktes Daten-Badge für IP und Ports oben rechts.
@@ -526,6 +536,77 @@ ApplicationWindow {
 
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.borderSubtle }
 
+            // Suche im Verlauf: filtert die angezeigten Nachrichten nach Text und Absender.
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 50
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 10
+                    anchors.bottomMargin: 6
+                    radius: 8
+                    color: window.bgSurface
+                    border.width: searchInput.activeFocus ? 1.5 : 1
+                    border.color: searchInput.activeFocus ? window.activeAccent : window.borderSubtle
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 4
+                        spacing: 8
+
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: searchInput.text.length === 0
+                                font.pixelSize: 13
+                                color: window.textMuted
+                                text: qsTr("Im Verlauf suchen …")
+                            }
+                            TextInput {
+                                id: searchInput
+                                anchors.fill: parent
+                                verticalAlignment: TextInput.AlignVCenter
+                                selectByMouse: true
+                                color: window.textPrimary
+                                selectionColor: Qt.alpha(window.activeAccent, 0.35)
+                                selectedTextColor: window.textPrimary
+                                font.pixelSize: 13
+                                onTextChanged: {
+                                    window.controller.chatSearch.query = text
+                                    Qt.callLater(chatView.positionViewAtEnd)
+                                }
+                                Keys.onEscapePressed: {
+                                    clear()
+                                    messageInput.forceActiveFocus()
+                                }
+                            }
+                        }
+                        Label {
+                            visible: searchInput.text.trim().length > 0
+                            font.pixelSize: 11
+                            color: window.textMuted
+                            text: qsTr("%1 Treffer").arg(chatView.count)
+                        }
+                        ToolButton {
+                            visible: searchInput.text.length > 0
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            font.pixelSize: 16
+                            text: "×"
+                            onClicked: searchInput.clear()
+                        }
+                    }
+                }
+            }
+
             // Chatverlauf
             ListView {
                 id: chatView
@@ -535,7 +616,7 @@ ApplicationWindow {
                 spacing: 8
                 topMargin: 16
                 bottomMargin: 16
-                model: window.controller.chatLog
+                model: window.controller.chatSearch
                 ScrollBar.vertical: ScrollBar {}
                 onCountChanged: Qt.callLater(chatView.positionViewAtEnd)
 

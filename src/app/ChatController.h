@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChatLogModel.h"
+#include "ChatSearchModel.h"
 #include "HistoryStore.h"
 #include "PeerModel.h"
 #include "ProfileStore.h"
@@ -34,7 +35,7 @@ class ChatController : public QObject
     Q_PROPERTY(QString activePeerName READ activePeerName NOTIFY activePeerChanged)
     Q_PROPERTY(QString localAddresses READ localAddresses CONSTANT)
     Q_PROPERTY(PeerModel* peers READ peers CONSTANT)
-    Q_PROPERTY(ChatLogModel* chatLog READ chatLog CONSTANT)
+    Q_PROPERTY(ChatSearchModel* chatSearch READ chatSearch CONSTANT)
 
 public:
     static constexpr int AnnounceIntervalMs = 3000;
@@ -55,7 +56,7 @@ public:
     QString activePeerName() const;
     QString localAddresses() const;
     PeerModel* peers() { return &m_peers; }
-    ChatLogModel* chatLog() { return &m_chatLog; }
+    ChatSearchModel* chatSearch() { return &m_chatSearch; }
 
     Q_INVOKABLE void saveProfile(const QString& name, const QString& status, const QString& gender);
     // Ziel wählen ("" = An alle); setzt das Ungelesen-Badge dieses Peers auf 0.
@@ -96,6 +97,7 @@ private:
     UdpService* m_udp;
     TcpService* m_tcp;
     ChatLogModel m_chatLog;
+    ChatSearchModel m_chatSearch;  // das zeigt QML an: m_chatLog, ggf. gefiltert
     PeerModel m_peers;
     QTimer m_announceTimer;
 

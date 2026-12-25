@@ -30,7 +30,7 @@
   <text x="195" y="128" font-size="11" font-weight="700" fill="#334155" text-anchor="middle">OBERFLÄCHE</text>
   <text x="270" y="130" font-size="17" font-weight="700" fill="#0F172A">qml/Main.qml</text>
   <text x="396" y="130" font-size="12.5" fill="#64748B">(Qt Quick / QML · Material-Stil · Hell-/Dunkelmodus)</text>
-  <text x="136" y="160" font-size="13" fill="#334155">Peer-Liste (Online/Offline, Badge)   ·   Chatverlauf (Sprechblasen, Zustellstatus)   ·   Eingabeleiste   ·   Profil-Dialog   ·   reine Anzeige</text>
+  <text x="136" y="160" font-size="13" fill="#334155">Peer-Liste (Online/Offline, Badge)   ·   Chatverlauf (Sprechblasen, Status, Suche)   ·   Eingabeleiste   ·   Profil-Dialog   ·   reine Anzeige</text>
 
   <!-- Arrows: QML <-> ChatController -->
   <line x1="250" y1="182" x2="250" y2="230" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
@@ -58,7 +58,7 @@
 
   <rect x="352" y="290" width="200" height="74" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
   <text x="364" y="313" font-size="14" font-weight="700" fill="#0F172A">ChatLogModel</text>
-  <text x="364" y="332" font-size="11.5" fill="#475569">QAbstractListModel</text>
+  <text x="364" y="332" font-size="11.5" fill="#475569">+ ChatSearchModel (Suche)</text>
   <text x="364" y="349" font-size="11" fill="#64748B">Chronologie · Zustellstatus</text>
 
   <rect x="568" y="290" width="200" height="74" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
@@ -128,5 +128,5 @@
   <line x1="620" y1="564" x2="544" y2="594" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow-slate)"/>
 
   <!-- Footer note: main.cpp & tests -->
-  <text x="102" y="683" font-size="11.5" fill="#64748B">Einstieg: src/main.cpp (CLI-Flags, ChatController vor QQmlApplicationEngine)   ·   Tests: tst_message, tst_framecodec, tst_network, tst_peermodel, tst_historystore</text>
+  <text x="102" y="683" font-size="11.5" fill="#64748B">Einstieg: src/main.cpp (CLI-Flags, ChatController vor QQmlApplicationEngine)   ·   Tests: tst_message, tst_framecodec, tst_network, tst_peermodel, tst_historystore, tst_chatsearch</text>
 </svg>
