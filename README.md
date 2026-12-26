@@ -10,11 +10,12 @@ Plattformübergreifender LAN-Chat ohne zentralen Server, geschrieben in C++17 mi
 - **Öffentliches Profil:** Anzeigename, kurzer Status (max. 80 Zeichen) und Geschlecht (`male` / `female` / `other`) werden lokal mit `QSettings` gespeichert und überleben einen Neustart.
 - **Broadcast-Chat (UDP):** Nachrichten an alle im LAN werden über jede aktive IPv4-Netzwerkkarte gesendet. Eigene Pakete (`senderId`) und Duplikate (`messageId`) filtert der Empfänger heraus.
 - **Direktnachrichten (TCP):** Direktverbindungen mit 4-Byte-Längenpräfix, Empfangsbestätigung (`ack`) und Statusanzeige (*wird gesendet*, *zugestellt* oder *nicht zugestellt* nach 5 s).
-- **Verlauf:** Broadcast- und Direktnachrichten werden lokal in einer SQLite-Datei gespeichert (eine pro TCP-Port) und beim nächsten Start wieder angezeigt.
+- **Verlauf:** Broadcast- und Direktnachrichten werden lokal in einer SQLite-Datei gespeichert (eine pro TCP-Port) und beim nächsten Start wieder angezeigt. Bilder liegen als Dateien daneben im Ordner `images-<TCP-Port>`.
+- **Bilder:** Über *Bild …* geht ein PNG-, JPEG-, GIF- oder BMP-Bild (höchstens 5 MB und 8000 Pixel Kantenlänge) an alle oder an den gewählten Peer. Der Chat zeigt ein Vorschaubild, ein Klick öffnet die Großansicht. Übertragen wird per TCP an jeden Empfänger einzeln.
 - **Suche:** Das Feld über dem Verlauf zeigt nur Nachrichten, deren Text oder Absender den Suchbegriff enthält, unabhängig von Groß- und Kleinschreibung. `Strg+F` (macOS: `Cmd+F`) springt hinein, `Esc` beendet die Suche.
 - **Ungelesen-Badge:** Eingehende Direktnachrichten von nicht ausgewählten Peers zeigen ein oranges Badge mit der Anzahl in der Peer-Liste.
 - **Mehrere Instanzen auf einem PC:** Über verschiedene `--tcp-port`-Werte lassen sich beliebig viele Instanzen parallel testen.
-- **Tests:** 6 Qt-Test-Suiten für JSON-Protokoll, TCP-Framing, echte Sockets, Peer-Modell, Verlauf und Suche.
+- **Tests:** 8 Qt-Test-Suiten für JSON-Protokoll, TCP-Framing, echte Sockets, Peer-Modell, Verlauf, Suche, Bildprüfung und Bildversand.
 
 ## Voraussetzungen
 
@@ -108,21 +109,22 @@ Alle Geräte müssen im selben Netzwerk sein. Weil Uni-WLANs wie eduroam Broadca
 2. Über **Profil …** unten links lassen sich Name, Status und Geschlecht ändern. Die Änderung erscheint sofort bei allen anderen.
 3. Mit **An alle (Broadcast)** gehen Nachrichten grün per UDP an alle; ein Klick auf einen Peer sendet orange per TCP direkt mit Empfangsbestätigung.
 4. Trifft eine Direktnachricht von einem gerade nicht ausgewählten Peer ein, zeigt die Liste neben seinem Namen ein oranges Badge. Ein Klick darauf setzt den Zähler auf 0.
+5. Über **Bild …** neben *Senden* ein Foto verschicken; die anderen sehen es als Vorschaubild.
 
 Bei Firewall- oder WLAN-Problemen (macOS-Dialog *Lokales Netzwerk*, Windows-Netzwerkprofil *Privat*, Ports prüfen) hilft [docs/testplan.md](docs/testplan.md).
 
 ## Projektstruktur
 
 ```
-CMakeLists.txt        Targets: Bibliothek p2pcore, App eda-p2p und 6 Testprogramme
+CMakeLists.txt        Targets: Bibliothek p2pcore, App eda-p2p und 8 Testprogramme
 CMakePresets.json     Gemeinsame Build-Konfiguration über QTDIR
 packaging/            macOS Info.plist (Bundle-ID und Hinweis für Lokales Netzwerk)
 qml/Main.qml          QML-Oberfläche (adaptiver Hell-/Dunkelmodus)
 src/main.cpp          Einstiegspunkt, Kommandozeile, Start von Controller und QML-Engine
 src/core/             Message (JSON-Protokoll v2), FrameCodec (4-Byte-TCP-Framing)
 src/network/          UdpService, TcpService – reine Netzwerkschicht ohne GUI
-src/app/              ChatController, ChatLogModel, PeerModel, ProfileStore, HistoryStore, ChatSearchModel
-tests/                Qt-Test-Programme (tst_message, tst_framecodec, tst_network, tst_peermodel, tst_historystore, tst_chatsearch)
+src/app/              ChatController, ChatLogModel, PeerModel, ProfileStore, HistoryStore, ChatSearchModel, ImageStore
+tests/                Qt-Test-Programme (tst_message, tst_framecodec, tst_network, tst_peermodel, tst_historystore, tst_chatsearch, tst_imagestore, tst_controller)
 docs/                 Protokoll, Architektur, Code-Erklärung, Testplan, Präsentation, Screenshot
 ```
 
@@ -130,7 +132,7 @@ docs/                 Protokoll, Architektur, Code-Erklärung, Testplan, Präsen
 
 | Dokument | Inhalt |
 |---|---|
-| [docs/protocol.md](docs/protocol.md) | Protokoll v2: Felder, 6 Nachrichtentypen, Timeouts und Beispiele |
+| [docs/protocol.md](docs/protocol.md) | Protokoll v2: Felder, 7 Nachrichtentypen, Timeouts und Beispiele |
 | [docs/architecture.md](docs/architecture.md) | Schichten, Klassendiagramm, Ablauf einer DM und Erweiterbarkeit |
 | [docs/code-explained.md](docs/code-explained.md) | Datei-für-Datei-Erklärung für die Präsentation |
 | [docs/testplan.md](docs/testplan.md) | Manuelle Testfälle und Fehlersuche (Firewall, WLAN, Ports) |

@@ -14,7 +14,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)   # echtes C++17, keine Compiler-Erweiterungen (gnu++17)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Quick Sql)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Quick Sql)
 
 # Setzt Qt-Standards: AUTOMOC (moc läuft automatisch für Q_OBJECT-Klassen),
 # Ausgabeverzeichnisse und Qt-Policies passend zu Qt 6.5+.
@@ -62,6 +62,7 @@ qt_add_qml_module(eda-p2p
         src/app/ChatLogModel.h   src/app/ChatLogModel.cpp
         src/app/ChatSearchModel.h src/app/ChatSearchModel.cpp
         src/app/HistoryStore.h   src/app/HistoryStore.cpp
+        src/app/ImageStore.h     src/app/ImageStore.cpp
         src/app/PeerModel.h      src/app/PeerModel.cpp
         src/app/ProfileStore.h   src/app/ProfileStore.cpp
 )
@@ -122,4 +123,28 @@ if(BUILD_TESTING)
     eda_enable_warnings(tst_chatsearch)
     add_test(NAME tst_chatsearch COMMAND tst_chatsearch)
     set_tests_properties(tst_chatsearch PROPERTIES TIMEOUT 30)
+
+    # Bildprüfung und -ablage.
+    qt_add_executable(tst_imagestore tests/tst_imagestore.cpp
+        src/app/ImageStore.h src/app/ImageStore.cpp)
+    target_include_directories(tst_imagestore PRIVATE src/app)
+    target_link_libraries(tst_imagestore PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+    eda_enable_warnings(tst_imagestore)
+    add_test(NAME tst_imagestore COMMAND tst_imagestore)
+    set_tests_properties(tst_imagestore PROPERTIES TIMEOUT 30)
+
+    # ChatController mit allem, was er braucht; die Gegenstellen sind nachgestellt.
+    qt_add_executable(tst_controller tests/tst_controller.cpp
+        src/app/ChatController.h src/app/ChatController.cpp
+        src/app/ChatLogModel.h src/app/ChatLogModel.cpp
+        src/app/ChatSearchModel.h src/app/ChatSearchModel.cpp
+        src/app/HistoryStore.h src/app/HistoryStore.cpp
+        src/app/ImageStore.h src/app/ImageStore.cpp
+        src/app/PeerModel.h src/app/PeerModel.cpp
+        src/app/ProfileStore.h src/app/ProfileStore.cpp)
+    target_include_directories(tst_controller PRIVATE src/app)
+    target_link_libraries(tst_controller PRIVATE p2pcore Qt6::Gui Qt6::Qml Qt6::Sql Qt6::Test)
+    eda_enable_warnings(tst_controller)
+    add_test(NAME tst_controller COMMAND tst_controller)
+    set_tests_properties(tst_controller PROPERTIES TIMEOUT 60)
 endif()

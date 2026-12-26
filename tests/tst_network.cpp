@@ -5,6 +5,7 @@
 #include "network/TcpService.h"
 #include "network/UdpService.h"
 
+#include <QRandomGenerator>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -14,6 +15,7 @@ class TestNetwork : public QObject
 
 private slots:
     void tcpDeliversMessagesInBothDirections();
+    void tcpTransfersLargeImage();
     void tcpReportsDisconnect();
     void tcpAbortDisconnectsOnce();
     void tcpReportsRefusedConnection();
@@ -52,6 +54,26 @@ void TestNetwork::tcpDeliversMessagesInBothDirections()
     QVERIFY(server.send(serverSideId, Message::makeText(id, QStringLiteral("S"), QStringLiteral("Antwort"))));
     QVERIFY(clientReceived.wait(3000));
     QCOMPARE(clientReceived.at(0).at(1).value<Message>().text(), QStringLiteral("Antwort"));
+}
+
+void TestNetwork::tcpTransfersLargeImage()
+{
+    TcpService server;
+    TcpService client;
+    QVERIFY(server.listen(0));
+    QSignalSpy clientConnected(&client, &TcpService::peerConnected);
+    const int id = client.connectToPeer(QStringLiteral("127.0.0.1"), server.serverPort());
+    QVERIFY(clientConnected.wait(3000));
+
+    // 5 MB Zufallsdaten: kommen in vielen Stücken an und müssen wieder ein Frame werden.
+    QByteArray data(5 * 1024 * 1024, Qt::Uninitialized);
+    for (char& byte : data)
+        byte = static_cast<char>(QRandomGenerator::global()->generate());
+
+    QSignalSpy received(&server, &TcpService::messageReceived);
+    QVERIFY(client.send(id, Message::makeImage(QUuid::createUuid(), QStringLiteral("C"), data, true)));
+    QTRY_COMPARE_WITH_TIMEOUT(received.count(), 1, 15000);
+    QVERIFY(received.at(0).at(1).value<Message>().imageData() == data);
 }
 
 void TestNetwork::tcpReportsDisconnect()

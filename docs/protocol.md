@@ -8,7 +8,7 @@ Datagramm, über TCP in einem Frame mit Längenpräfix (siehe unten). Code: `src
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `v` | Zahl | Protokollversion, aktuell **2**. Andere Versionen werden verworfen. |
-| `type` | String | einer der 6 Typen unten |
+| `type` | String | einer der 7 Typen unten |
 | `senderId` | UUID | Peer-ID, pro Profil in `QSettings` gespeichert (bleibt nach Neustart gleich; bei Ausweich-Port einmalig neu). Eindeutig, auch bei gleicher IP. |
 | `senderName` | String | Anzeigename (nicht eindeutig) |
 | `messageId` | UUID | **für jede Nachricht neu**. Duplikaterkennung und Ack beziehen sich darauf. |
@@ -26,9 +26,10 @@ Unbekannte Typen werden vom Empfänger ignoriert.
 | `announce` | UDP-Broadcast | alle **3 s** und sofort nach Profiländerung | `{name, status, gender, tcpPort}` |
 | `text` | UDP-Broadcast | Chatnachricht an alle | `{text}` |
 | `bye` | UDP-Broadcast | beim sauberen Beenden | `{}` |
-| `hello` | TCP | sofort nach Verbindungsaufbau, von beiden Seiten | `{name}` |
+| `hello` | TCP | sofort nach Verbindungsaufbau, von beiden Seiten (Ausnahme: [Bilder](#bilder)) | `{name}` |
 | `dm` | TCP | Direktnachricht an einen Peer | `{text}` |
-| `ack` | TCP | Antwort des Empfängers auf **jede** `dm` | `{messageId}` (die der `dm`) |
+| `image` | TCP | Bild an einen Peer, bei „An alle“ an jeden einzeln | `{data, toAll}` |
+| `ack` | TCP | Antwort des Empfängers auf **jede** `dm` und jedes angenommene `image` | `{messageId}` (die der bestätigten Nachricht) |
 
 Die IP-Adresse eines Peers steht nicht im Paket: Der Empfänger nimmt die Absenderadresse
 des UDP-Datagramms, den Port aus `tcpPort`.
@@ -47,6 +48,19 @@ jedem anderen Wert und aus einem **fehlenden** Feld `other` (`Gender::normalize`
 `src/core/Message.h`). So bleiben ältere Programme ohne das Feld kompatibel, und fremder Text
 landet nie in der Peer-Liste.
 
+## Bilder
+
+| Feld im `payload` | Typ | Bedeutung |
+|---|---|---|
+| `data` | String | die Bilddatei unverändert, Base64-kodiert |
+| `toAll` | Bool | `true` = „An alle“; `false` oder fehlend = privat an diesen Peer |
+
+- **Warum TCP?** Ein UDP-Datagramm ist bei uns auf 8 KB begrenzt. „An alle“ bedeutet deshalb: je ein `image` an jeden Peer, der gerade online ist.
+- **Eigene Verbindung je Bild und Empfänger.** Der Absender sendet darauf kein `hello` und nutzt sie nicht für `dm`, damit keine Textnachricht hinter einem Bild warten muss. Nach dem `ack` schließt er sie.
+- **Der Empfänger prüft vor dem Speichern:** höchstens 5 MB (5 × 1024 × 1024 Bytes), Format am Inhalt erkannt (PNG, JPEG, GIF, BMP), höchstens 8000 Pixel Kantenlänge. Fällt die Prüfung durch, trennt er ohne `ack`.
+- Ein Dateiname wird nicht übertragen. Der Empfänger benennt die Datei nach der `messageId`.
+- Ein Programm ohne diesen Typ ignoriert das `image`. Beim Absender steht dann nach 60 s „nicht zugestellt“.
+
 ## TCP-Framing
 
 TCP ist ein Bytestrom ohne Nachrichtengrenzen. Vor jedes JSON kommt seine Länge als
@@ -64,6 +78,7 @@ gilt als Müll → Verbindung wird getrennt. Code: `src/core/FrameCodec.*`.
 | **3 s** | Abstand zwischen zwei `announce` |
 | **10 s** | ohne `announce` → Peer gilt als offline (geprüft 1× pro Sekunde; `bye` → sofort offline) |
 | **5 s** | ohne `ack` auf eine `dm` → „nicht zugestellt“ (ebenso bei Verbindungsfehler/-abbruch) |
+| **60 s** | ohne `ack` auf ein `image` → „nicht zugestellt“ (Verbindungsaufbau: 5 s) |
 
 ## Duplikate
 
@@ -86,7 +101,8 @@ Die Umschlagfelder sind bei allen Typen gleich, darum hier nur einmal ausgeschri
 | `text` | `{"text":"Hallo zusammen"}` |
 | `hello` | `{"name":"Anna"}` |
 | `dm` | `{"text":"Kommst du mit in die Mensa?"}` |
-| `ack` | `{"messageId":"<messageId der dm>"}` |
+| `image` | `{"data":"iVBORw0KGgo…","toAll":true}` |
+| `ack` | `{"messageId":"<messageId der dm oder des image>"}` |
 | `bye` | `{}` |
 
 Vollständiges `ack`:

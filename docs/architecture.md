@@ -18,8 +18,9 @@ und später Funktionen ergänzen, ohne Bestehendes umzubauen.
 | `ChatSearchModel` | app | Gefilterte Sicht auf das `ChatLogModel` für die Suche (`QSortFilterProxyModel`). |
 | `PeerModel` | app | Gefundene Peers (Schlüssel `senderId`) als Listenmodell inkl. `gender`, Ungelesen-Zähler und Offline-Timer (10 s). |
 | `ProfileStore` | app | `peerId`, Anzeigename, Status und Geschlecht mit `QSettings` speichern/laden (nur im Speicher bei Ausweich-Port). |
-| `HistoryStore` | app | Chatnachrichten in SQLite speichern (eine Datei pro TCP-Port) und beim Start laden. |
-| `ChatController` | app | Brücke zu QML: Properties (inkl. aktivem Ziel) + `Q_INVOKABLE`-Methoden; verdrahtet Services, announce, DMs mit Ack und Ungelesen-Badge. |
+| `HistoryStore` | app | Chatnachrichten in SQLite speichern (eine Datei pro TCP-Port) und beim Start laden; bei Bildern nur den Dateipfad. |
+| `ImageStore` | app | Bilder prüfen (Größe, Format, Pixel) und als Dateien speichern (Ordner pro TCP-Port). |
+| `ChatController` | app | Brücke zu QML: Properties (inkl. aktivem Ziel) + `Q_INVOKABLE`-Methoden; verdrahtet Services, announce, DMs mit Ack, Bildversand und Ungelesen-Badge. |
 | `main.cpp` | src | Kommandozeile, Controller erzeugen, QML laden. |
 
 ### Bibliothek `p2pcore`
@@ -37,7 +38,7 @@ sie. Die Tests brauchen also kein QML, und nichts wird doppelt kompiliert.
 
 ## Nachrichtenformat
 
-Eine Nachricht = ein JSON-Objekt (UTF-8, kompakt). Felder, alle 6 Typen, Zeiten und
+Eine Nachricht = ein JSON-Objekt (UTF-8, kompakt). Felder, alle 7 Typen, Zeiten und
 Beispiele stehen in **[protocol.md](protocol.md)**.
 
 `Message::fromJson()` liefert `std::optional<Message>`: Fremde oder kaputte Pakete (jeder im LAN
@@ -89,10 +90,22 @@ meldet jedes Ende genau einmal per `peerDisconnected()` und räumt den Socket mi
 Bei einem Ack-Timeout bricht der Controller die tote Verbindung direkt ab, sodass die nächste DM eine
 frische Verbindung aufbaut.
 
-## Erweiterbarkeit (bewusst noch nicht gebaut)
+## Ablauf eines Bildes „An alle“
 
-| Feature | Wo es hingehört |
-|---|---|
-| Bilder | Neuer Typ `image` über **TCP** (Längenpräfix kann beliebige Größen bis 16 MiB). Per UDP ungeeignet: max. ~64 KB, Fragmentierung. |
+```
+Anna                                          Ben und Cem (jeweils einzeln)
+*Bild …* → sendImage(Datei)
+  ImageStore: prüfen, eigene Kopie speichern
+  Chatlog: „wird gesendet“
+  je Peer: connectToPeer, image in die Outbox, 60-s-Timer
+  connected ── image{data, toAll} ────►       prüfen → speichern → Vorschaubild
+            ◄──────────── ack{messageId}       über dieselbe Verbindung
+  Verbindung schließen
+alle bestätigt → „zugestellt“, sonst „nicht zugestellt“ + „Bild nicht zugestellt an: …“
+```
 
-Keine der Erweiterungen erfordert Änderungen an `UdpService`, `TcpService` oder am Außenformat.
+Das `hello`, das die Gegenseite auf dieser Verbindung schickt, ordnet Anna keinem Peer zu. Die nächste DM nimmt deshalb eine andere Verbindung.
+
+## Erweiterbarkeit
+
+Der Bildversand kam als neuer Nachrichtentyp `image` dazu. `UdpService`, `TcpService` und der Umschlag der Nachrichten blieben unverändert.

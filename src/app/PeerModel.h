@@ -54,6 +54,7 @@ public:
                 const QString& address, quint16 tcpPort, const QString& gender = {});
     void setOffline(const QUuid& id);
     Peer peer(const QUuid& id) const;
+    QList<Peer> onlinePeers() const;
 
     void addUnread(const QUuid& id);
     void clearUnread(const QUuid& id);

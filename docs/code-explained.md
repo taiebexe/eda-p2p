@@ -30,10 +30,10 @@ Datenstruktur einer Nachricht plus Umwandlung in JSON und zurück.
 - `toJson()` baut ein `QJsonObject` und serialisiert es **kompakt**.
 - `fromJson()` prüft Feld für Feld (Version **2**, Typ, gültige `senderId` und `messageId`, gültiger
   Zeitstempel, payload ist Objekt) und gibt bei jedem Fehler `std::nullopt` zurück.
-- Je Typ eine Fabrikfunktion: `makeAnnounce`, `makeText`, `makeHello`, `makeDm`, `makeAck`, `makeBye`.
+- Je Typ eine Fabrikfunktion: `makeAnnounce`, `makeText`, `makeHello`, `makeDm`, `makeImage`, `makeAck`, `makeBye`.
   Alle gehen über die Hilfsfunktion `create()`, die **jeder** Nachricht eine neue `messageId`
   (`QUuid::createUuid()`) und die aktuelle UTC-Zeit gibt – das kann so niemand vergessen.
-- `text()` und `ackedId()` lesen Payload-Felder, damit die Feldnamen nur in `Message.cpp` stehen.
+- `text()`, `ackedId()`, `imageData()` und `toAll()` lesen Payload-Felder, damit die Feldnamen nur in `Message.cpp` stehen. `imageData()` prüft das Base64 streng und liefert bei Fehlern nichts.
 - `MessageType::Dm` usw. als `inline const QString`: Tippfehler in Typnamen werden Compilerfehler.
 - Alle Felder und Typen mit Beispielen: [protocol.md](protocol.md).
 
@@ -132,10 +132,10 @@ Server und Client in einem – das „Peer“ in Peer-to-Peer.
 Der Chatverlauf als Listenmodell für QML.
 
 - Erbt von `QAbstractListModel`. Pflicht: `rowCount`, `data`, `roleNames`.
-- Rollen (`time` als `HH:mm`, `senderName`, `messageText`, `channel`, `outgoing`, `delivery`) erscheinen in
-  QML als Eigenschaften im Delegate.
+- Rollen (`time` als `HH:mm`, `senderName`, `messageText`, `channel`, `outgoing`, `delivery`, `imageSource`) erscheinen in
+  QML als Eigenschaften im Delegate. `imageSource` ist die Datei-URL eines Bildes, sonst leer.
 - `append()` umschließt das Einfügen mit `beginInsertRows`/`endInsertRows` und gibt die Zeilennummer zurück.
-- `setDelivery(row, …)` ändert den Zustellstatus einer eigenen DM (*wird gesendet* → *zugestellt* /
+- `setDelivery(row, …)` ändert den Zustellstatus einer eigenen DM oder eines Bildes (*wird gesendet* → *zugestellt* /
   *nicht zugestellt*) und meldet das mit `dataChanged` – nur diese eine Blase wird neu gezeichnet.
 - `QML_ELEMENT` + `QML_UNCREATABLE`: QML kennt den Typ, darf ihn aber nicht selbst erzeugen.
 
@@ -156,6 +156,7 @@ Alle per `announce` gefundenen Peers, als Listenmodell für die Peer-Liste links
 - Ein Eintrag (`Peer`): `id` (senderId), `name`, `status`, `gender`, `address`, `tcpPort`, `lastSeenMs`, `online`, `unread`.
 - `upsert()`: unbekannte ID → komplett gefüllte Zeile einfügen (`beginInsertRows`); bekannte → `lastSeenMs` aktualisieren und nur bei sichtbaren Änderungen `dataChanged` auslösen (sonst würde QML alle 3 s unnötig neu zeichnen).
 - `setOffline()`: für `bye`. `peer(id)`: Kopie für `sendDirect` (Adresse + Port).
+- `onlinePeers()`: die Empfänger, wenn ein Bild „An alle“ geht.
 - `addUnread(id)` / `clearUnread(id)`: zählt ungelesene DMs hoch und setzt sie beim Anklicken auf 0 zurück; ein `announce` lässt `unread` unverändert.
 - **Ein** `QTimer` (1 s) ruft `checkTimeouts()`: Wer länger als 10 s nichts gesendet hat, wird offline.
 - Die Zeit misst ein `QElapsedTimer` (monoton), nicht die Uhrzeit.
@@ -205,12 +206,28 @@ Der Verlauf in einer SQLite-Datei: speichern, Zustellstatus nachtragen, beim Sta
 - Sortiert wird nach `rowid` (Reihenfolge des Speicherns), nicht nach Zeitstempel: Die Uhr des
   Absenders kann falsch gehen.
 - War eine DM beim Beenden noch auf *wird gesendet*, liefert `load()` sie als *nicht zugestellt*.
+- Bei Bildern steht nur der Dateipfad in der Spalte `imagePath`, nicht das Bild selbst. Ältere Verlaufsdateien bekommen die Spalte beim Öffnen per `ALTER TABLE`, der alte Verlauf bleibt erhalten.
 - Lässt sich die Datei nicht öffnen, meldet die App das im Verlauf und läuft ohne Speichern weiter.
 - Geschrieben wird direkt im GUI-Thread. Für einzelne Chatnachrichten ist das schnell genug.
 
 ---
 
-## 9. `src/app/ChatSearchModel.h` / `ChatSearchModel.cpp`
+## 9. `src/app/ImageStore.h` / `ImageStore.cpp`
+
+Prüft Bilder und speichert sie als Dateien.
+
+- `check(daten)`: höchstens 5 MB, Format am **Inhalt** erkannt (`QImageReader`: PNG, JPEG, GIF, BMP), höchstens 8000 Pixel Kantenlänge. Liefert die Dateiendung oder eine Fehlermeldung.
+- `save(messageId, daten)`: prüft und schreibt nach `images-<TCP-Port>/<messageId>.<Endung>`. `QIODevice::NewOnly` überschreibt nie eine vorhandene Datei.
+- Ohne gespeicherten Verlauf (Ausweich-Port) liegt der Ordner in einem `QTemporaryDir`.
+
+**Was du hier verstehen musst**
+- Die Daten kommen aus dem Netz. Endung und Name bestimmt deshalb nie der Absender: die Endung folgt aus dem Inhalt, der Name aus der geprüften UUID. So kann niemand in fremde Ordner schreiben.
+- `reader.size()` liest nur den Dateikopf. Ein kleines Bild mit riesigen Maßen wird abgelehnt, bevor es Speicher belegt.
+- Im Verlauf steht nur der Pfad. Die Datenbank bleibt klein, und QML lädt das Bild direkt aus der Datei.
+
+---
+
+## 10. `src/app/ChatSearchModel.h` / `ChatSearchModel.cpp`
 
 Die Suche: eine gefilterte Sicht auf den Verlauf.
 
@@ -229,13 +246,13 @@ Die Suche: eine gefilterte Sicht auf den Verlauf.
 
 ---
 
-## 10. `src/app/ChatController.h` / `ChatController.cpp`
+## 11. `src/app/ChatController.h` / `ChatController.cpp`
 
 Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
 
-- Erzeugt die eigene `QUuid`, besitzt `UdpService`, `TcpService`, `ChatLogModel`, `ChatSearchModel`, `PeerModel`, `ProfileStore`, `HistoryStore`.
+- Erzeugt die eigene `QUuid`, besitzt `UdpService`, `TcpService`, `ChatLogModel`, `ChatSearchModel`, `PeerModel`, `ProfileStore`, `HistoryStore`, `ImageStore`.
 - `Q_PROPERTY`s: `displayName`, `status`, `gender`, `udpPort`, `tcpPort`, `activePeerId`, `activePeerName`, `localAddresses`, `peers`, `chatSearch`.
-- `Q_INVOKABLE`: `saveProfile`, `setActivePeer(peerId)`, `sendMessage(text)`.
+- `Q_INVOKABLE`: `saveProfile`, `setActivePeer(peerId)`, `sendMessage(text)`, `sendImage(file)`.
 - `start()`: öffnet **zuerst** den TCP-Port (belegt → Port 0), lädt dann `ProfileStore` passend zum echten Port, setzt `m_ownId` in `UdpService`, öffnet UDP, sendet sofort `announce`, dann alle 3 s per `QTimer`.
 - Bei `announce` mit geänderter IP oder geändertem TCP-Port bricht der Controller eine alte TCP-Verbindung zu diesem Peer sofort ab, damit die nächste DM die neue Adresse nutzt.
 - `openHistory()`: läuft in `start()` vor den Startmeldungen und füllt `ChatLogModel` mit dem gespeicherten Verlauf.
@@ -248,6 +265,9 @@ Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
 - TCP verbunden: `hello` senden, Outbox leeren. `hello` empfangen: Verbindung dem Peer zuordnen.
   `dm` empfangen: Verlauf, ggf. `addUnread()` (wenn Absender nicht aktiv), sofort `ack`. `ack` empfangen: „zugestellt“.
 - TCP getrennt (auch: Aufbau gescheitert): alle offenen DMs dieser Verbindung → „nicht zugestellt“.
+- `sendImage()`: höchstens 5 MB + 1 Byte lesen → Empfänger bestimmen (gewählter Peer oder `onlinePeers()`) → `ImageStore` prüft und speichert die eigene Kopie → Verlaufseintrag „wird gesendet“ → je Empfänger eine **eigene** TCP-Verbindung und ein 60-s-Timer.
+- `receiveImage()`: prüfen und speichern, anzeigen, `ack`. Ungültiges Bild → ohne `ack` trennen.
+- `finishImageTransfer()`: zählt die offenen Empfänger herunter. Erst beim letzten steht fest: „zugestellt“ oder „nicht zugestellt“ samt Namen.
 - Destruktor: `bye` senden.
 
 **Was du hier verstehen musst**
@@ -255,6 +275,8 @@ Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
   `m_outbox` (Verbindung → wartende DMs), `m_pending` (messageId → Zeile im Verlauf + Verbindung).
 - Der Controller ist die **einzige Quelle der Wahrheit** für das aktive Ziel – QML speichert keinen eigenen Kopie-Zustand mehr.
 - Der 5-s-Timer prüft nur `m_pending.find(id)`: Kam das ack schon, ist der Eintrag weg und nichts passiert.
+- Für Bilder gibt es zwei weitere Tabellen: `m_imageTransfers` (Verbindung → Nachricht und Empfängername) und `m_imageStatus` (messageId → offene und fehlgeschlagene Empfänger).
+- Eine Bild-Verbindung sendet kein `hello` und steht nie in `m_connectionByPeer`. Sonst würde die nächste DM hinter bis zu 5 MB warten, nach 5 s als fehlgeschlagen gelten und die Verbindung samt Bild abbrechen.
 - Eine abgebrochene Verbindung ist **kein Sonderfall**, nur ein Signal: aufräumen, DMs als fehlgeschlagen
   markieren. Die nächste DM baut eine neue Verbindung auf.
 - QML sieht nur **Properties** (mit `NOTIFY`-Signal) und **`Q_INVOKABLE`**-Methoden. Die Services bleiben
@@ -263,7 +285,7 @@ Die Brücke zwischen QML und Netzwerk – hier steckt die Protokoll-Logik.
 
 ---
 
-## 11. `src/main.cpp`
+## 12. `src/main.cpp`
 
 Startpunkt.
 
@@ -283,7 +305,7 @@ Startpunkt.
 
 ---
 
-## 12. `qml/Main.qml`
+## 13. `qml/Main.qml`
 
 Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0 `qmllint`-Warnungen).
 
@@ -297,6 +319,8 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
   `send()` ruft `controller.sendMessage(messageInput.text)` auf.
 - Suchfeld über dem Verlauf: Jede Eingabe setzt `controller.chatSearch.query`. `Strg+F` springt hinein,
   `Esc` oder „×“ leeren es. Auch `send()` leert es, damit die eigene Nachricht sichtbar ist.
+- *Bild …* öffnet einen `FileDialog` (`QtQuick.Dialogs`); `onAccepted` ruft `controller.sendImage(selectedFile)` auf.
+- Vorschaubild mit fester Höhe: `sourceSize` verkleinert schon beim Laden, `autoTransform` dreht Handyfotos richtig. Ein Klick öffnet die Großansicht (`Popup`).
 - Profil-Dialog: `Dialog` mit drei Feldern (Name, Status, Geschlecht); `onAboutToShow` füllt die aktuellen Werte ein,
   *Save* ist nur aktiv, wenn ein Name eingetragen ist; *Cancel* verwirft Änderungen.
 - Eigene DMs zeigen rechts unten neben der Uhrzeit den Zustellstatus (`✓ zugestellt`, **rot** bei `! nicht zugestellt`).
@@ -318,13 +342,14 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
 
 ---
 
-## 13. `CMakeLists.txt` und `CMakePresets.json`
+## 14. `CMakeLists.txt` und `CMakePresets.json`
 
 - `p2pcore` (statische Bibliothek) ← `eda-p2p` (App) und `tst_*` (Tests).
 - `tst_peermodel` kompiliert `PeerModel.cpp` direkt mit (es liegt in `src/app`, nicht in `p2pcore`) und
   linkt `Qt6::Qml` nur für den Header von `QML_ELEMENT` – keine Grafik nötig.
 - `tst_historystore` kompiliert genauso `HistoryStore.cpp` und `ChatLogModel.cpp` mit und linkt `Qt6::Sql`.
 - `tst_chatsearch` kompiliert `ChatSearchModel.cpp` und `ChatLogModel.cpp` mit.
+- `tst_imagestore` kompiliert `ImageStore.cpp` mit. `tst_controller` kompiliert den Controller mit allen App-Klassen, ohne `Main.qml`.
 - `qt_standard_project_setup(REQUIRES 6.5)` schaltet AUTOMOC ein und setzt Qt-6-Standards.
 - `qt_add_qml_module` packt `Main.qml` + C++-Typen mit `QML_ELEMENT` in das Modul `EdaP2P`.
 - Presets: eine gemeinsame Konfiguration für Visual Studio, Qt Creator und die Kommandozeile.
@@ -339,16 +364,18 @@ Die Oberfläche – deklarativ, ohne Logik (`pragma ComponentBehavior: Bound`, 0
 
 ---
 
-## 14. Tests
+## 15. Tests
 
 | Datei | Prüft |
 |---|---|
-| `tst_message.cpp` | Rundreise JSON (inkl. Umlaute/Emoji), alle 6 Typen + `gender`-Normalisierung, neue `messageId` je Nachricht, UTC-Format, 13 Arten ungültiger Eingaben (u. a. fehlende `messageId`, Version 1 und 3) – datengetrieben. |
+| `tst_message.cpp` | Rundreise JSON (inkl. Umlaute/Emoji), alle Text-Nachrichtentypen + `gender`-Normalisierung, Bild (alle Byte-Werte, Ziel, kaputtes Base64), neue `messageId` je Nachricht, UTC-Format, 13 Arten ungültiger Eingaben (u. a. fehlende `messageId`, Version 1 und 3) – datengetrieben. |
 | `tst_framecodec.cpp` | Header-Format, Byte-für-Byte-Empfang, mehrere Frames in einem Stück, zu großer Header. |
-| `tst_network.cpp` | Echte Sockets: TCP in beide Richtungen, 5 schnelle Nachrichten, Trennen ohne Fehler, sofortiger Abbruch (`abort`), abgelehnte Verbindung, sofortiger Verbindungsfehler wird erst nach Rückgabe der ID gemeldet, UDP-Broadcast an andere aber nicht an sich selbst, doppelt ankommender Broadcast (gleiche `messageId`) wird nur einmal gemeldet. |
-| `tst_peermodel.cpp` | announce legt an / aktualisiert (keine Doppelzeile, kein unnötiges `dataChanged` bei unverändertem announce), `gender`, offline nach Timeout (100 ms), bye → offline, erneutes announce → wieder online, Ungelesen-Zähler (hochzählen, zurücksetzen, bleibt bei announce erhalten, unbekannter Peer ignoriert). |
-| `tst_historystore.cpp` | Nachrichten überstehen Schließen und Öffnen (inkl. Umlaute, Emoji, SQL-artiger Text), „wird gesendet“ → „nicht zugestellt“, keine doppelte `messageId`, leere Felder, Reihenfolge, kaputte Datei, Datum bei älteren Nachrichten. |
+| `tst_network.cpp` | Echte Sockets: TCP in beide Richtungen, 5 schnelle Nachrichten, Trennen ohne Fehler, sofortiger Abbruch (`abort`), abgelehnte Verbindung, sofortiger Verbindungsfehler wird erst nach Rückgabe der ID gemeldet, UDP-Broadcast an andere aber nicht an sich selbst, doppelt ankommender Broadcast (gleiche `messageId`) wird nur einmal gemeldet, 5-MB-Bild über TCP. |
+| `tst_peermodel.cpp` | announce legt an / aktualisiert (keine Doppelzeile, kein unnötiges `dataChanged` bei unverändertem announce), `gender`, offline nach Timeout (100 ms), bye → offline, erneutes announce → wieder online, Ungelesen-Zähler (hochzählen, zurücksetzen, bleibt bei announce erhalten, unbekannter Peer ignoriert), `onlinePeers()` ohne offline Peers. |
+| `tst_historystore.cpp` | Nachrichten überstehen Schließen und Öffnen (inkl. Umlaute, Emoji, SQL-artiger Text), „wird gesendet“ → „nicht zugestellt“, keine doppelte `messageId`, leere Felder, Reihenfolge, kaputte Datei, Datum bei älteren Nachrichten, Bildpfad, alte Datenbank ohne `imagePath`. |
 | `tst_chatsearch.cpp` | Suche ohne Rücksicht auf Groß-/Kleinschreibung (auch Umlaute), Absender und Empfänger, ausgeblendete Systemmeldungen, Leerzeichen am Rand, neue Nachrichten und Zustellstatus bei aktiver Suche. |
+| `tst_imagestore.cpp` | PNG, JPEG, GIF, BMP, Grenze bei genau 5 MB, fremde Formate, riesige Maße, nie überschreiben. |
+| `tst_controller.cpp` | Echter Controller gegen nachgestellte Peers auf localhost: Bild an alle (DM läuft getrennt), unerreichbarer Peer wird genannt, nichts ohne Peer oder bei zu großer Datei, Empfang mit `ack`, ungültiges Bild ohne `ack`. |
 
 Die UDP-Tests **überspringen** sich (SKIP statt FAIL), wenn das System keinen Broadcast erlaubt –
 etwa ohne Netzwerk oder wenn eine Firewall ihn blockiert.

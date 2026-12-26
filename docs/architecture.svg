@@ -30,12 +30,12 @@
   <text x="195" y="128" font-size="11" font-weight="700" fill="#334155" text-anchor="middle">OBERFLÄCHE</text>
   <text x="270" y="130" font-size="17" font-weight="700" fill="#0F172A">qml/Main.qml</text>
   <text x="396" y="130" font-size="12.5" fill="#64748B">(Qt Quick / QML · Material-Stil · Hell-/Dunkelmodus)</text>
-  <text x="136" y="160" font-size="13" fill="#334155">Peer-Liste (Online/Offline, Badge)   ·   Chatverlauf (Sprechblasen, Status, Suche)   ·   Eingabeleiste   ·   Profil-Dialog   ·   reine Anzeige</text>
+  <text x="136" y="160" font-size="13" fill="#334155">Peer-Liste (Online/Offline, Badge)   ·   Chatverlauf (Text, Bilder, Status, Suche)   ·   Eingabeleiste   ·   Profil-Dialog   ·   reine Anzeige</text>
 
   <!-- Arrows: QML <-> ChatController -->
   <line x1="250" y1="182" x2="250" y2="230" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
   <text x="264" y="203" font-size="11.5" font-weight="600" fill="#334155">Q_INVOKABLE</text>
-  <text x="264" y="218" font-size="11" fill="#64748B">saveProfile · setActivePeer · sendMessage</text>
+  <text x="264" y="218" font-size="11" fill="#64748B">saveProfile · setActivePeer · sendMessage · sendImage</text>
 
   <line x1="870" y1="230" x2="870" y2="182" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
   <text x="856" y="203" font-size="11.5" font-weight="600" fill="#334155" text-anchor="end">Q_PROPERTY &amp; Models</text>
@@ -48,7 +48,7 @@
   <rect x="136" y="250" width="96" height="24" rx="6" fill="#DBEAFE"/>
   <text x="184" y="266" font-size="11" font-weight="700" fill="#1E40AF" text-anchor="middle">APP-LOGIK</text>
   <text x="248" y="268" font-size="17" font-weight="700" fill="#0F172A">ChatController</text>
-  <text x="380" y="268" font-size="12" fill="#64748B">src/app/ · Brücke QML ↔ Netzwerk · announce (3 s) · Ack-Timeout (5 s) · Outbox</text>
+  <text x="380" y="268" font-size="12" fill="#64748B">src/app/ · Brücke QML ↔ Netzwerk · announce (3 s) · Ack-Timeout (5 s) · Outbox · Bilder</text>
 
   <!-- 4 owned boxes inside ChatController -->
   <rect x="136" y="290" width="200" height="74" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
@@ -68,8 +68,8 @@
 
   <rect x="784" y="290" width="200" height="74" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
   <text x="796" y="313" font-size="14" font-weight="700" fill="#0F172A">HistoryStore</text>
-  <text x="796" y="332" font-size="11.5" fill="#475569">SQLite (pro TCP-Port)</text>
-  <text x="796" y="349" font-size="11" fill="#64748B">Verlauf speichern und laden</text>
+  <text x="796" y="332" font-size="11.5" fill="#475569">+ ImageStore (Bilddateien)</text>
+  <text x="796" y="349" font-size="11" fill="#64748B">SQLite und Ordner pro TCP-Port</text>
 
   <!-- Arrows: ChatController <-> UdpService / TcpService -->
   <line x1="250" y1="382" x2="250" y2="432" stroke="#0F766E" stroke-width="1.8" marker-start="url(#arrow-teal)" marker-end="url(#arrow-teal)"/>
@@ -105,7 +105,7 @@
   <text x="650" y="509" font-size="15.5" font-weight="700" fill="#0F172A">TcpService</text>
   <text x="740" y="509" font-size="12" fill="#64748B">src/network/</text>
   <text x="592" y="531" font-size="12" fill="#334155">QTcpServer + N × (QTcpSocket + FrameCodec)</text>
-  <text x="592" y="549" font-size="11.5" fill="#64748B">hello · dm · ack   |   int-IDs · 5-s-Timeout · abort</text>
+  <text x="592" y="549" font-size="11.5" fill="#64748B">hello · dm · image · ack   |   int-IDs · 5-s-Timeout · abort</text>
 
   <!-- Layer 4: Core -->
   <g filter="url(#shadow)">
@@ -128,5 +128,6 @@
   <line x1="620" y1="564" x2="544" y2="594" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow-slate)"/>
 
   <!-- Footer note: main.cpp & tests -->
-  <text x="102" y="683" font-size="11.5" fill="#64748B">Einstieg: src/main.cpp (CLI-Flags, ChatController vor QQmlApplicationEngine)   ·   Tests: tst_message, tst_framecodec, tst_network, tst_peermodel, tst_historystore, tst_chatsearch</text>
+  <text x="102" y="677" font-size="11.5" fill="#64748B">Einstieg: src/main.cpp (CLI-Flags, ChatController vor QQmlApplicationEngine)</text>
+  <text x="102" y="692" font-size="11.5" fill="#64748B">Tests: tst_message, tst_framecodec, tst_network, tst_peermodel, tst_historystore, tst_chatsearch, tst_imagestore, tst_controller</text>
 </svg>

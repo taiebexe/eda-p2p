@@ -96,6 +96,14 @@ Message Message::makeBye(const QUuid& senderId, const QString& senderName)
     return create(MessageType::Bye, senderId, senderName);
 }
 
+Message Message::makeImage(const QUuid& senderId, const QString& senderName,
+                           const QByteArray& data, bool toAll)
+{
+    // JSON kennt keine Binärdaten: Base64 macht die Datei etwa ein Drittel größer.
+    return create(MessageType::Image, senderId, senderName,
+                  {{"data", QString::fromLatin1(data.toBase64())}, {"toAll", toAll}});
+}
+
 QString Message::text() const
 {
     return payload.value("text").toString();
@@ -104,4 +112,17 @@ QString Message::text() const
 QUuid Message::ackedId() const
 {
     return QUuid::fromString(payload.value("messageId").toString());
+}
+
+QByteArray Message::imageData() const
+{
+    const auto result = QByteArray::fromBase64Encoding(
+        payload.value("data").toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+    return result ? result.decoded : QByteArray();
+}
+
+bool Message::toAll() const
+{
+    // Fehlt das Feld, gilt das Bild als privat: nie versehentlich "an alle" anzeigen.
+    return payload.value("toAll").toBool();
 }

@@ -15,7 +15,8 @@ namespace MessageType {
     inline const QString Bye      = QStringLiteral("bye");       // UDP: "ich gehe" beim Beenden
     inline const QString Hello    = QStringLiteral("hello");     // TCP: Vorstellung nach Verbindungsaufbau
     inline const QString Dm       = QStringLiteral("dm");        // TCP: Direktnachricht
-    inline const QString Ack      = QStringLiteral("ack");       // TCP: Empfangsbestätigung für eine dm
+    inline const QString Ack      = QStringLiteral("ack");       // TCP: Empfangsbestätigung für dm und image
+    inline const QString Image    = QStringLiteral("image");     // TCP: Bild, an alle oder an einen Peer
 }
 
 namespace Gender {
@@ -56,7 +57,12 @@ struct Message
     static Message makeDm(const QUuid& senderId, const QString& senderName, const QString& text);
     static Message makeAck(const QUuid& senderId, const QString& senderName, const QUuid& ackedId);
     static Message makeBye(const QUuid& senderId, const QString& senderName);
+    // toAll = true: Bild an alle (jeder Peer bekommt es einzeln), sonst an einen Peer.
+    static Message makeImage(const QUuid& senderId, const QString& senderName,
+                             const QByteArray& data, bool toAll);
 
     QString text() const;   // text, dm
     QUuid ackedId() const;  // ack
+    QByteArray imageData() const;  // image; leer bei fehlendem oder kaputtem Base64
+    bool toAll() const;            // image
 };

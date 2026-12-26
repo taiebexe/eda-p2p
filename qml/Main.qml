@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 // Fester Material-Stil, damit die App auf Windows, macOS und Linux gleich aussieht.
 import QtQuick.Controls.Material
+import QtQuick.Dialogs
 
 ApplicationWindow {
     id: window
@@ -628,7 +629,9 @@ ApplicationWindow {
                     required property string channel
                     required property bool outgoing
                     required property string delivery
+                    required property url imageSource
 
+                    readonly property bool isImage: imageSource.toString() !== ""
                     readonly property bool isSystem: channel === "System"
                     readonly property bool isDirectMsg: channel === "Direkt"
                     readonly property bool isFailed: delivery === "nicht zugestellt"
@@ -679,7 +682,7 @@ ApplicationWindow {
                         anchors.leftMargin: 20
                         anchors.rightMargin: 20
                         width: Math.min(
-                                   Math.max(150,
+                                   Math.max(row.isImage ? 270 : 150,  // Platz für das Vorschaubild
                                             Math.ceil(Math.max(bodyMetrics.advanceWidth,
                                                                senderMetrics.advanceWidth + 64,
                                                                footerMetrics.advanceWidth)) + 30),
@@ -746,8 +749,39 @@ ApplicationWindow {
                                 }
                             }
 
+                            // Vorschaubild mit fester Größe, damit die Liste beim Laden nicht springt.
+                            Item {
+                                visible: row.isImage
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 160
+
+                                Image {
+                                    id: thumbnail
+                                    anchors.fill: parent
+                                    source: row.imageSource
+                                    sourceSize: Qt.size(480, 320)  // klein dekodieren spart Speicher
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    autoTransform: true  // Handyfotos richtig drehen (EXIF)
+                                }
+                                Label {
+                                    anchors.centerIn: parent
+                                    visible: thumbnail.status === Image.Error
+                                    font.pixelSize: 12
+                                    color: window.textMuted
+                                    text: qsTr("Bild kann nicht angezeigt werden")
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: thumbnail.status === Image.Ready
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: imageViewer.show(row.imageSource)
+                                }
+                            }
+
                             Label {
                                 id: body
+                                visible: !row.isImage
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
                                 textFormat: Text.PlainText  // Text aus dem Netz nie als HTML parsen
@@ -848,6 +882,14 @@ ApplicationWindow {
                         }
 
                         Button {
+                            text: qsTr("Bild …")
+                            flat: true
+                            implicitHeight: 34
+                            font.pixelSize: 13
+                            onClicked: imageDialog.open()
+                        }
+
+                        Button {
                             id: sendButton
                             text: qsTr("Senden")
                             enabled: messageInput.text.trim().length > 0
@@ -874,6 +916,49 @@ ApplicationWindow {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // --- Bild auswählen und groß ansehen -----------------------------------
+    FileDialog {
+        id: imageDialog
+        title: window.isDirect ? qsTr("Bild an %1 senden").arg(window.controller.activePeerName)
+                               : qsTr("Bild an alle senden")
+        nameFilters: [qsTr("Bilder (*.png *.jpg *.jpeg *.gif *.bmp)"), qsTr("Alle Dateien (*)")]
+        onAccepted: {
+            searchInput.clear()  // Sonst wären Bild oder Fehlermeldung vielleicht ausgeblendet.
+            window.controller.sendImage(selectedFile)
+        }
+    }
+
+    // Großansicht; Klick oder Esc schließt sie.
+    Popup {
+        id: imageViewer
+        property url source
+
+        function show(imageUrl) {
+            source = imageUrl
+            open()
+        }
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: parent.width - 48
+        height: parent.height - 48
+        modal: true
+        focus: true  // damit Esc ankommt
+
+        Image {
+            anchors.fill: parent
+            source: imageViewer.source
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+            autoTransform: true
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: imageViewer.close()
             }
         }
     }

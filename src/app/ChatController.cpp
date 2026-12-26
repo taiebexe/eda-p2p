@@ -4,10 +4,13 @@
 #include "network/UdpService.h"
 
 #include <QDir>
+#include <QFile>
 #include <QHostAddress>
 #include <QNetworkInterface>
 #include <QStandardPaths>
 #include <QStringList>
+
+#include <utility>
 
 ChatController::ChatController(const QString& defaultName, quint16 udpPort, quint16 tcpPort,
                                QObject* parent)
@@ -53,8 +56,13 @@ void ChatController::start()
     emit profileChanged();
 
     // Vor den Startmeldungen laden, damit diese unter dem alten Verlauf stehen.
-    if (persistent)
+    if (persistent) {
         openHistory(m_tcp->serverPort());
+    } else {
+        // Ohne gespeicherten Verlauf bleiben Bilder nur bis zum Beenden erhalten.
+        m_temporaryImages = std::make_unique<QTemporaryDir>();
+        m_images.setDirectory(m_temporaryImages->path());
+    }
 
     if (m_udp->start(m_requestedUdpPort)) {
         QStringList targets;
@@ -80,6 +88,7 @@ void ChatController::openHistory(quint16 tcpPort)
 {
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(dir);
+    m_images.setDirectory(QStringLiteral("%1/images-%2").arg(dir).arg(tcpPort));
     // Wie beim Profil eine Datei pro TCP-Port, damit sich zwei Instanzen nicht mischen.
     if (!m_history.open(QStringLiteral("%1/history-%2.sqlite").arg(dir).arg(tcpPort))) {
         logSystem(tr("Verlauf wird nicht gespeichert: %1").arg(m_history.errorString()));
@@ -191,6 +200,55 @@ bool ChatController::sendDirect(const QUuid& peerId, const QString& text)
     return true;
 }
 
+bool ChatController::sendImage(const QUrl& file)
+{
+    QFile source(file.toLocalFile());
+    if (!source.open(QIODevice::ReadOnly)) {
+        logSystem(tr("Bild konnte nicht gelesen werden: %1").arg(source.errorString()));
+        return false;
+    }
+    // Ein Byte mehr als erlaubt genügt, um zu große Dateien zu erkennen.
+    const QByteArray data = source.read(ImageStore::MaxBytes + 1);
+
+    const bool toAll = m_activePeer.isNull();
+    QList<PeerModel::Peer> recipients;
+    if (toAll)
+        recipients = m_peers.onlinePeers();
+    else if (const PeerModel::Peer peer = m_peers.peer(m_activePeer); !peer.id.isNull())
+        recipients.append(peer);
+    if (recipients.isEmpty()) {
+        logSystem(tr("Niemand ist online – das Bild wurde nicht gesendet."));
+        return false;
+    }
+
+    const Message msg = Message::makeImage(m_ownId, displayName(), data, toAll);
+    QString error;
+    const QString path = m_images.save(msg.messageId, data, &error);  // prüft Größe und Format
+    if (path.isEmpty()) {
+        logSystem(tr("Bild nicht gesendet. %1").arg(error));
+        return false;
+    }
+
+    const QString shownName =
+        toAll ? displayName() : tr("%1 → %2").arg(displayName(), recipients.constFirst().name);
+    const auto channel = toAll ? ChatLogModel::Channel::Broadcast : ChatLogModel::Channel::Direct;
+    const int row = addMessage(msg.messageId, {msg.timestamp, shownName, QString(), channel, true,
+                                               ChatLogModel::Delivery::Pending, path});
+    m_imageStatus.insert(msg.messageId, {row, static_cast<int>(recipients.size()), {}});
+
+    // Je Empfänger eine eigene Verbindung: So warten Textnachrichten nicht hinter dem Bild.
+    for (const PeerModel::Peer& peer : std::as_const(recipients)) {
+        const int connId = m_tcp->connectToPeer(peer.address, peer.tcpPort);
+        m_imageTransfers.insert(connId, {msg.messageId, peer.name});
+        m_outbox[connId].append(msg);  // wird gesendet, sobald die Verbindung steht
+        QTimer::singleShot(ImageTimeoutMs, this, [this, connId] {
+            if (m_imageTransfers.contains(connId))
+                m_tcp->disconnectPeer(connId, /*abort=*/true);  // meldet den Fehlschlag
+        });
+    }
+    return true;
+}
+
 void ChatController::sendAnnounce()
 {
     if (m_tcp->serverPort() != 0)
@@ -237,9 +295,12 @@ void ChatController::onUdpMessage(const Message& message, const QHostAddress& fr
 
 void ChatController::onTcpConnected(int connectionId)
 {
-    m_tcp->send(connectionId, Message::makeHello(m_ownId, displayName()));
-    for (const Message& dm : m_outbox.take(connectionId))
-        m_tcp->send(connectionId, dm);
+    // Bild-Verbindungen senden kein hello, damit die Gegenseite sie nicht für DMs nutzt:
+    // Sie wird gleich nach dem Ack wieder geschlossen.
+    if (!m_imageTransfers.contains(connectionId))
+        m_tcp->send(connectionId, Message::makeHello(m_ownId, displayName()));
+    for (const Message& queued : m_outbox.take(connectionId))
+        m_tcp->send(connectionId, queued);
 }
 
 void ChatController::onTcpDisconnected(int connectionId)
@@ -256,6 +317,8 @@ void ChatController::onTcpDisconnected(int connectionId)
             ++it;
         }
     }
+    if (m_imageTransfers.contains(connectionId))
+        finishImageTransfer(connectionId, false);  // getrennt, bevor das Ack kam
 }
 
 void ChatController::onTcpMessage(int connectionId, const Message& message)
@@ -265,20 +328,69 @@ void ChatController::onTcpMessage(int connectionId, const Message& message)
             m_tcp->disconnectPeer(connectionId);
             return;
         }
-        if (!m_connectionByPeer.contains(message.senderId))
+        // Auch die Antwort auf unserer Bild-Verbindung darf sie nicht zur DM-Verbindung machen.
+        if (!m_imageTransfers.contains(connectionId)
+            && !m_connectionByPeer.contains(message.senderId)) {
             m_connectionByPeer.insert(message.senderId, connectionId);
+        }
     } else if (message.type == MessageType::Dm) {
         addMessage(message.messageId, {message.timestamp, message.senderName, message.text(),
                                        ChatLogModel::Channel::Direct, false});
         if (message.senderId != m_activePeer)
             m_peers.addUnread(message.senderId);
         m_tcp->send(connectionId, Message::makeAck(m_ownId, displayName(), message.messageId));
+    } else if (message.type == MessageType::Image) {
+        receiveImage(connectionId, message);
     } else if (message.type == MessageType::Ack) {
-        if (const auto it = m_pending.find(message.ackedId()); it != m_pending.end()) {
+        const auto transfer = m_imageTransfers.constFind(connectionId);
+        if (transfer != m_imageTransfers.constEnd() && transfer->messageId == message.ackedId()) {
+            finishImageTransfer(connectionId, true);
+            m_tcp->disconnectPeer(connectionId);  // Übertragung fertig
+        } else if (const auto it = m_pending.find(message.ackedId()); it != m_pending.end()) {
             setDelivery(it->logRow, it.key(), ChatLogModel::Delivery::Delivered);
             m_pending.erase(it);
         }
     }
+}
+
+void ChatController::receiveImage(int connectionId, const Message& message)
+{
+    QString error;
+    const QString path = m_images.save(message.messageId, message.imageData(), &error);
+    if (path.isEmpty()) {
+        logSystem(tr("Bild von %1 abgelehnt. %2").arg(message.senderName, error));
+        m_tcp->disconnectPeer(connectionId);  // ohne Ack: beim Absender "nicht zugestellt"
+        return;
+    }
+
+    const bool toAll = message.toAll();
+    addMessage(message.messageId,
+               {message.timestamp, message.senderName, QString(),
+                toAll ? ChatLogModel::Channel::Broadcast : ChatLogModel::Channel::Direct,
+                false, ChatLogModel::Delivery::None, path});
+    if (!toAll && message.senderId != m_activePeer)
+        m_peers.addUnread(message.senderId);
+    m_tcp->send(connectionId, Message::makeAck(m_ownId, displayName(), message.messageId));
+}
+
+void ChatController::finishImageTransfer(int connectionId, bool delivered)
+{
+    const ImageTransfer transfer = m_imageTransfers.take(connectionId);
+    const auto it = m_imageStatus.find(transfer.messageId);
+    if (it == m_imageStatus.end())
+        return;
+    if (!delivered)
+        it->failedPeers.append(transfer.peerName);
+    if (--it->openTransfers > 0)
+        return;
+
+    // Der letzte Empfänger ist erledigt: Jetzt steht der Status der Nachricht fest.
+    const bool allDelivered = it->failedPeers.isEmpty();
+    setDelivery(it->logRow, transfer.messageId,
+                allDelivered ? ChatLogModel::Delivery::Delivered : ChatLogModel::Delivery::Failed);
+    if (!allDelivered)
+        logSystem(tr("Bild nicht zugestellt an: %1").arg(it->failedPeers.join(", ")));
+    m_imageStatus.erase(it);
 }
 
 int ChatController::addMessage(const QUuid& messageId, const ChatLogModel::Entry& entry)

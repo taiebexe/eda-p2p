@@ -93,6 +93,16 @@ PeerModel::Peer PeerModel::peer(const QUuid& id) const
     return row >= 0 ? m_peers.at(row) : Peer{};
 }
 
+QList<PeerModel::Peer> PeerModel::onlinePeers() const
+{
+    QList<Peer> result;
+    for (const Peer& p : m_peers) {
+        if (p.online)
+            result.append(p);
+    }
+    return result;
+}
+
 void PeerModel::addUnread(const QUuid& id)
 {
     const int row = indexOf(id);

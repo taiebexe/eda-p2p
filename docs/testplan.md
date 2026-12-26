@@ -16,7 +16,7 @@ Profile werden pro TCP-Port gespeichert. Für einen frischen Test („erster Sta
 das gespeicherte Profil löschen: macOS `defaults delete de.th-koeln."EDA P2P"`,
 Windows Registry-Schlüssel `HKCU\Software\TH Koeln\EDA P2P` löschen.
 Der Verlauf liegt in `history-<TCP-Port>.sqlite` (Windows: `%APPDATA%\TH Koeln\EDA P2P`, macOS:
-`~/Library/Application Support/TH Koeln/EDA P2P`). Auch diese Datei löschen.
+`~/Library/Application Support/TH Koeln/EDA P2P`). Auch diese Datei löschen. Empfangene und gesendete Bilder liegen daneben in `images-<TCP-Port>`.
 
 | # | Schritt | Erwartet | ✓ |
 |---|---|---|---|
@@ -42,6 +42,14 @@ Der Verlauf liegt in `history-<TCP-Port>.sqlite` (Windows: `%APPDATA%\TH Koeln\E
 | 1.20 | In A eine Nachricht mit „Mensa“ senden, dann im Feld über dem Verlauf „mensa“ eingeben | Nur passende Nachrichten, keine Systemmeldungen, rechts im Feld die Zahl der Treffer | |
 | 1.21 | `Esc` drücken, dann `Strg+F` (macOS: `Cmd+F`) und „ben“ eingeben | Nach `Esc` ist der ganze Verlauf wieder da; die Suche zeigt Nachrichten von und an Ben | |
 | 1.22 | Während die Suche aktiv ist, selbst eine Nachricht senden | Die Suche wird beendet, die eigene Nachricht ist zu sehen | |
+| 1.23 | A, B und C laufen. In A *An alle* → *Bild …* → ein JPEG-Foto wählen | A zeigt ein Vorschaubild mit „an alle“, dann „zugestellt“; B und C zeigen dasselbe Bild | |
+| 1.24 | Auf das Vorschaubild klicken, dann `Esc` | Die Großansicht öffnet und schließt sich | |
+| 1.25 | In B auf „Anna K.“ klicken → *Bild …* | Nur A bekommt das Bild (orange, „direkt“), C nichts; B zeigt „zugestellt“ | |
+| 1.26 | Ein Hochformat-Foto vom Handy senden | Es steht bei allen aufrecht | |
+| 1.27 | Eine Bilddatei über 5 MB wählen | „Bild nicht gesendet. Das Bild ist größer als 5 MB.“, bei den anderen erscheint nichts | |
+| 1.28 | C hart beenden und sofort (C noch grün) in A ein Bild an alle senden | B bekommt es; A zeigt „nicht zugestellt“ und „Bild nicht zugestellt an: Cem“ | |
+| 1.29 | B und C beenden, warten bis beide grau sind, in A ein Bild wählen | „Niemand ist online – das Bild wurde nicht gesendet.“ | |
+| 1.30 | A normal schließen und neu starten | Die Bilder stehen wieder im Verlauf | |
 
 ## 2. Drei Instanzen auf zwei PCs
 
@@ -56,6 +64,7 @@ Vorbereitung: beide im **selben** WLAN/Netz. Am besten ein **Handy-Hotspot**
 | 2.4 | DMs Anna → Cem und Cem → Ben | kommen an, Absender sieht „zugestellt“ | |
 | 2.5 | WLAN an PC 2 ausschalten | Cem wird auf PC 1 nach ca. 10 s grau. DM an Cem → „nicht zugestellt“ nach 5 s. | |
 | 2.6 | Windows ↔ macOS gemischt | wie 2.1–2.4 | |
+| 2.7 | Ein Foto von PC 1 an alle und von PC 2 direkt an Anna | Kommt an, Absender sieht „zugestellt“ | |
 
 ## 3. Fehlersuche
 

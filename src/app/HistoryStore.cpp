@@ -2,6 +2,7 @@
 
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QVariant>
 
 bool HistoryStore::open(const QString& filePath)
@@ -29,7 +30,11 @@ bool HistoryStore::open(const QString& filePath)
             " text TEXT,"
             " channel INTEGER,"    // ChatLogModel::Channel
             " outgoing INTEGER,"
-            " delivery INTEGER)"));  // ChatLogModel::Delivery
+            " delivery INTEGER,"   // ChatLogModel::Delivery
+            " imagePath TEXT)"));  // leer bei Textnachrichten
+        // Ältere Verlaufsdateien kennen die Bildspalte nicht: nachrüsten, der Inhalt bleibt.
+        if (ready && !m_db.record(QStringLiteral("messages")).contains(QStringLiteral("imagePath")))
+            ready = query.exec(QStringLiteral("ALTER TABLE messages ADD COLUMN imagePath TEXT"));
         if (!ready)
             m_error = query.lastError().text();  // z. B. Datei ist keine Datenbank
     }
@@ -56,8 +61,8 @@ bool HistoryStore::add(const QUuid& messageId, const ChatLogModel::Entry& entry)
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral(
         "INSERT OR IGNORE INTO messages"
-        " (messageId, timestamp, senderName, text, channel, outgoing, delivery)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)"));
+        " (messageId, timestamp, senderName, text, channel, outgoing, delivery, imagePath)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"));
     // Platzhalter statt Zusammenkleben: Text aus dem Netz wird so nie als SQL ausgeführt.
     query.addBindValue(messageId.toString(QUuid::WithoutBraces));
     query.addBindValue(entry.timestamp.toUTC().toString(Qt::ISODateWithMs));
@@ -66,6 +71,7 @@ bool HistoryStore::add(const QUuid& messageId, const ChatLogModel::Entry& entry)
     query.addBindValue(static_cast<int>(entry.channel));
     query.addBindValue(entry.outgoing);
     query.addBindValue(static_cast<int>(entry.delivery));
+    query.addBindValue(entry.imagePath);
     return run(query);
 }
 
@@ -91,7 +97,7 @@ QList<ChatLogModel::Entry> HistoryStore::load() const
     // Nach rowid (Reihenfolge des Speicherns) statt nach Zeitstempel: Der stammt vom
     // Rechner des Absenders, und dessen Uhr kann falsch gehen.
     query.exec(QStringLiteral(
-        "SELECT timestamp, senderName, text, channel, outgoing, delivery"
+        "SELECT timestamp, senderName, text, channel, outgoing, delivery, imagePath"
         " FROM messages ORDER BY rowid"));
     while (query.next()) {
         ChatLogModel::Entry entry;
@@ -101,6 +107,7 @@ QList<ChatLogModel::Entry> HistoryStore::load() const
         entry.channel    = static_cast<ChatLogModel::Channel>(query.value(3).toInt());
         entry.outgoing   = query.value(4).toBool();
         entry.delivery   = static_cast<ChatLogModel::Delivery>(query.value(5).toInt());
+        entry.imagePath  = query.value(6).toString();
         // Stand beim Beenden noch auf "wird gesendet": Ein Ack kommt jetzt nicht mehr.
         if (entry.delivery == ChatLogModel::Delivery::Pending)
             entry.delivery = ChatLogModel::Delivery::Failed;

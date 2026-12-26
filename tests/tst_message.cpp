@@ -16,6 +16,8 @@ private slots:
     void encodesTimestampAsUtcIso();
     void everyMessageGetsNewMessageId();
     void allTypesRoundTrip();
+    void imageKeepsBytesAndTarget();
+    void brokenImageDataIsEmpty();
     void rejectsInvalidInput_data();
     void rejectsInvalidInput();
 };
@@ -147,6 +149,34 @@ void TestMessage::rejectsInvalidInput()
 {
     QFETCH(QByteArray, input);
     QVERIFY(!Message::fromJson(input).has_value());
+}
+
+void TestMessage::imageKeepsBytesAndTarget()
+{
+    QByteArray bytes;
+    for (int i = 0; i < 256; ++i)
+        bytes.append(static_cast<char>(i));  // alle Byte-Werte, auch 0
+
+    for (const bool toAll : {true, false}) {
+        const Message original = Message::makeImage(QUuid::createUuid(), QStringLiteral("Anna"),
+                                                    bytes, toAll);
+        const auto decoded = Message::fromJson(original.toJson());
+        QVERIFY(decoded.has_value());
+        QCOMPARE(decoded->type, MessageType::Image);
+        QCOMPARE(decoded->imageData(), bytes);
+        QCOMPARE(decoded->toAll(), toAll);
+    }
+}
+
+void TestMessage::brokenImageDataIsEmpty()
+{
+    Message message = Message::makeImage(QUuid::createUuid(), QStringLiteral("Anna"), "abc", true);
+    message.payload.insert("data", "kein base64 !!!");
+    QVERIFY(message.imageData().isEmpty());
+    message.payload.remove("data");
+    message.payload.remove("toAll");
+    QVERIFY(message.imageData().isEmpty());
+    QVERIFY(!message.toAll());  // ohne Angabe gilt ein Bild als privat
 }
 
 QTEST_APPLESS_MAIN(TestMessage)

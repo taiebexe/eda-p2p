@@ -3,8 +3,11 @@
 #include "HistoryStore.h"
 
 #include <QFile>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 
 using Channel = ChatLogModel::Channel;
 using Delivery = ChatLogModel::Delivery;
@@ -21,6 +24,9 @@ private slots:
     void orderIsArrivalNotTimestamp();
     void brokenFileIsReported();
     void olderMessagesShowDate();
+    void imagePathSurvivesReopen();
+    void oldHistoryGetsImageColumn();
+    void imageEntryHasFileUrl();
 };
 
 namespace {
@@ -163,6 +169,68 @@ void TestHistoryStore::olderMessagesShowDate()
     QCOMPARE(model.data(model.index(0), ChatLogModel::TimeRole).toString().size(), 5);  // HH:mm
     QCOMPARE(model.data(model.index(1), ChatLogModel::TimeRole).toString(),
              entry.timestamp.toLocalTime().toString(QStringLiteral("dd.MM. HH:mm")));
+}
+
+void TestHistoryStore::imagePathSurvivesReopen()
+{
+    QTemporaryDir dir;
+    const QString file = dir.filePath(QStringLiteral("history.sqlite"));
+    auto image = message(QStringLiteral("Ben"), QString());
+    image.imagePath = dir.filePath(QStringLiteral("bild.png"));
+    {
+        HistoryStore store;
+        QVERIFY(store.open(file));
+        QVERIFY(store.add(QUuid::createUuid(), image));
+    }
+    HistoryStore store;
+    QVERIFY(store.open(file));
+    QCOMPARE(store.load().size(), 1);
+    QCOMPARE(store.load().constFirst().imagePath, image.imagePath);
+}
+
+void TestHistoryStore::oldHistoryGetsImageColumn()
+{
+    QTemporaryDir dir;
+    const QString file = dir.filePath(QStringLiteral("history.sqlite"));
+    {   // Eine Verlaufsdatei, wie sie die Version ohne Bilder angelegt hat.
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("alt"));
+        db.setDatabaseName(file);
+        QVERIFY(db.open());
+        QSqlQuery query(db);
+        QVERIFY(query.exec(QStringLiteral(
+            "CREATE TABLE messages (messageId TEXT PRIMARY KEY, timestamp TEXT, senderName TEXT,"
+            " text TEXT, channel INTEGER, outgoing INTEGER, delivery INTEGER)")));
+        QVERIFY(query.exec(QStringLiteral(
+            "INSERT INTO messages VALUES ('1', '2026-12-24T18:00:00.000Z', 'Ben', 'alt', 0, 0, 0)")));
+    }
+    QSqlDatabase::removeDatabase(QStringLiteral("alt"));
+
+    HistoryStore store;
+    QVERIFY2(store.open(file), qPrintable(store.errorString()));
+    auto image = message(QStringLiteral("Ben"), QString());
+    image.imagePath = dir.filePath(QStringLiteral("bild.png"));
+    QVERIFY2(store.add(QUuid::createUuid(), image), qPrintable(store.errorString()));
+
+    const auto entries = store.load();
+    QCOMPARE(entries.size(), 2);
+    QCOMPARE(entries[0].text, QStringLiteral("alt"));  // der alte Verlauf bleibt
+    QVERIFY(entries[0].imagePath.isEmpty());
+    QCOMPARE(entries[1].imagePath, image.imagePath);
+}
+
+void TestHistoryStore::imageEntryHasFileUrl()
+{
+    QTemporaryDir dir;
+    ChatLogModel model;
+    model.append(message(QStringLiteral("Ben"), QStringLiteral("nur Text")));
+    auto image = message(QStringLiteral("Ben"), QString());
+    image.imagePath = dir.filePath(QStringLiteral("mein bild.png"));  // mit Leerzeichen
+    model.append(image);
+
+    QVERIFY(model.data(model.index(0), ChatLogModel::ImageRole).toUrl().isEmpty());
+    const QUrl url = model.data(model.index(1), ChatLogModel::ImageRole).toUrl();
+    QVERIFY(url.isLocalFile());
+    QCOMPARE(url.toLocalFile(), image.imagePath);
 }
 
 QTEST_GUILESS_MAIN(TestHistoryStore)

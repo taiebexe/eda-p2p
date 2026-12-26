@@ -17,6 +17,7 @@ private slots:
     void unreadCountsUpAndClears();
     void announceKeepsUnreadCount();
     void unreadForUnknownPeerIsIgnored();
+    void onlinePeersSkipsOfflinePeers();
 };
 
 namespace {
@@ -132,6 +133,20 @@ void TestPeerModel::unreadForUnknownPeerIsIgnored()
     PeerModel model;
     model.addUnread(QUuid::createUuid());  // dm von jemandem ohne announce
     QCOMPARE(model.rowCount(), 0);         // keine Zeile erfunden, kein Absturz
+}
+
+void TestPeerModel::onlinePeersSkipsOfflinePeers()
+{
+    PeerModel model;
+    const QUuid anna = QUuid::createUuid();
+    const QUuid ben = QUuid::createUuid();
+    model.upsert(anna, QStringLiteral("Anna"), QString(), QStringLiteral("10.0.0.1"), 50001);
+    model.upsert(ben, QStringLiteral("Ben"), QString(), QStringLiteral("10.0.0.2"), 50002);
+    model.setOffline(anna);
+
+    const QList<PeerModel::Peer> online = model.onlinePeers();
+    QCOMPARE(online.size(), 1);
+    QCOMPARE(online.constFirst().id, ben);
 }
 
 QTEST_GUILESS_MAIN(TestPeerModel)

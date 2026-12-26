@@ -24,6 +24,7 @@ public:
         Channel channel = Channel::System;
         bool outgoing = false;
         Delivery delivery = Delivery::None;
+        QString imagePath = {};  // Datei des Bildes; leer bei Textnachrichten
     };
 
     enum Role {
@@ -33,6 +34,7 @@ public:
         ChannelRole,
         OutgoingRole,
         DeliveryRole,
+        ImageRole,
     };
 
     using QAbstractListModel::QAbstractListModel;

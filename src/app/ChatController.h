@@ -3,6 +3,7 @@
 #include "ChatLogModel.h"
 #include "ChatSearchModel.h"
 #include "HistoryStore.h"
+#include "ImageStore.h"
 #include "PeerModel.h"
 #include "ProfileStore.h"
 #include "core/Message.h"
@@ -10,9 +11,14 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QStringList>
+#include <QTemporaryDir>
 #include <QTimer>
+#include <QUrl>
 #include <QUuid>
 #include <QtQml/qqmlregistration.h>
+
+#include <memory>
 
 class QHostAddress;
 class TcpService;
@@ -40,6 +46,7 @@ class ChatController : public QObject
 public:
     static constexpr int AnnounceIntervalMs = 3000;
     static constexpr int AckTimeoutMs = 5000;
+    static constexpr int ImageTimeoutMs = 60000;  // ein großes Bild braucht im WLAN länger
 
     ChatController(const QString& defaultName, quint16 udpPort, quint16 tcpPort,
                    QObject* parent = nullptr);
@@ -63,6 +70,9 @@ public:
     Q_INVOKABLE void setActivePeer(const QString& peerId);
     // Sendet je nach aktivem Ziel per UDP-Broadcast oder TCP-Direktnachricht.
     Q_INVOKABLE bool sendMessage(const QString& text);
+    // Sendet eine Bilddatei an das aktive Ziel. Auch "An alle" läuft per TCP an jeden
+    // Peer einzeln, weil ein Bild nicht in ein UDP-Datagramm passt.
+    Q_INVOKABLE bool sendImage(const QUrl& file);
 
 signals:
     void profileChanged();
@@ -71,6 +81,10 @@ signals:
 
 private:
     struct PendingDm { int logRow = -1; int connectionId = 0; };
+    // Eine laufende Bildübertragung. Jede hat ihre eigene TCP-Verbindung.
+    struct ImageTransfer { QUuid messageId; QString peerName; };
+    // Stand einer gesendeten Bildnachricht über alle Empfänger.
+    struct ImageStatus { int logRow = -1; int openTransfers = 0; QStringList failedPeers; };
 
     bool sendBroadcast(const QString& text);
     bool sendDirect(const QUuid& peerId, const QString& text);
@@ -84,6 +98,8 @@ private:
     void onTcpConnected(int connectionId);
     void onTcpDisconnected(int connectionId);
     void onTcpMessage(int connectionId, const Message& message);
+    void receiveImage(int connectionId, const Message& message);
+    void finishImageTransfer(int connectionId, bool delivered);
     void logSystem(const QString& text);
 
     QString m_defaultName;
@@ -93,6 +109,8 @@ private:
     quint16 m_requestedTcpPort;
     ProfileStore m_profile;
     HistoryStore m_history;
+    ImageStore m_images;
+    std::unique_ptr<QTemporaryDir> m_temporaryImages;  // nur ohne gespeicherten Verlauf
 
     UdpService* m_udp;
     TcpService* m_tcp;
@@ -104,4 +122,6 @@ private:
     QHash<QUuid, int> m_connectionByPeer;  // Peer -> offene TCP-Verbindung (wiederverwenden)
     QHash<int, QList<Message>> m_outbox;   // DMs, die auf Verbindungsaufbau warten
     QHash<QUuid, PendingDm> m_pending;     // DMs, die noch auf ihr Ack warten
+    QHash<int, ImageTransfer> m_imageTransfers;  // Verbindung -> Bild, das darüber läuft
+    QHash<QUuid, ImageStatus> m_imageStatus;     // messageId -> noch offene Empfänger
 };

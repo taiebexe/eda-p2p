@@ -1,5 +1,7 @@
 #include "ChatLogModel.h"
 
+#include <QUrl>
+
 int ChatLogModel::rowCount(const QModelIndex& parent) const
 {
     return parent.isValid() ? 0 : static_cast<int>(m_entries.size());
@@ -19,6 +21,8 @@ QVariant ChatLogModel::data(const QModelIndex& index, int role) const
     }
     case SenderNameRole:  return e.senderName;
     case MessageTextRole: return e.text;
+    case ImageRole:       // QML lädt Bilder über eine file:-Adresse
+        return e.imagePath.isEmpty() ? QUrl() : QUrl::fromLocalFile(e.imagePath);
     case OutgoingRole:    return e.outgoing;
     case ChannelRole:
         switch (e.channel) {
@@ -50,6 +54,7 @@ QHash<int, QByteArray> ChatLogModel::roleNames() const
         {ChannelRole,     "channel"},
         {OutgoingRole,    "outgoing"},
         {DeliveryRole,    "delivery"},
+        {ImageRole,       "imageSource"},
     };
 }
 
